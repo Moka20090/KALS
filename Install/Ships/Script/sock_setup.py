@@ -75,10 +75,11 @@ def packages(check):
 def ksp_running():
     """True if a KSP process shows in the process list."""
     try:
-        out = subprocess.run(['tasklist'] if os.name == 'nt' else ['ps', '-A'], capture_output=True, text=True).stdout
+        # bytes, never decoded: tasklist's text is in the Windows code page (the public repo's PR #2, commit 8754f6e)
+        out = subprocess.run(['tasklist'] if os.name == 'nt' else ['ps', '-A'], capture_output=True).stdout or b''
     except OSError:
         return False
-    return re.search(r'\bKSP(_x64)?(\.exe|\.x86_64|\.app)?\b', out) is not None
+    return re.search(rb'\bksp(_x64)?(\.exe|\.x86_64|\.app)?\b', out.lower()) is not None
 
 
 def dll_layout(b):

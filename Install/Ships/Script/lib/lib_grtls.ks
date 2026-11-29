@@ -886,6 +886,7 @@ FUNCTION grtlsTgDm {                        // after TGCOMP: the fields the OTT 
     taemg_probe(tg, st, gp).                //   phase takes it); eadj: ECAL's hdot for its TGCOMP 2.1.1. -> the gtp
     SET tg["mep"] TO (tg["eow"] < tg["emep"] AND tg["nep"] AND tg["mep_avail"]).
     SET tg["ohalrt"] TO (tg["eow"] < tg["emoh"] AND tg["strt_avail"] AND gp["psha"] > TG_PSOHAL AND gp["rpred"] > TG_RMOH).
+    SET tg["ohalrt_cue"] TO taemg_ohalrt_cue(tg, gp).
     IF tg["dm_crew"] <> "" {
         LOCAL req IS tg["dm_crew"].
         taemg_crew_act(tg, st, gp).
@@ -1246,12 +1247,12 @@ FUNCTION grtlsStart {                       // from OPS 6 after the ET separatio
     }
     LOCAL vrel IS SHIP:VELOCITY:SURFACE:MAG.
     LOCAL mw IS "RTLS: the GRTLS to " + rwyName + " (FSSR 4.8, the intact path)".
-    IF GR_CONT = 1 { SET mw TO "CONT GREEN (2EO, SCOM 6.7) to " + rwyName + ": the GRTLS phases + the ECAL bank". }
+    IF GR_CONT = 1 { SET mw TO "CONT GREEN (" + grtlsEoWord() + ", SCOM 6.7) to " + rwyName + ": the GRTLS phases + the ECAL bank". }
     IF GR_CONT = 1 AND GR_ECAL {
         SET mw TO mw + " + ECAL (FSSR 4.8 GRTRN 3.3 / 4.1; the pull-out cap " + (CHOOSE (GR_ECAL_PPRT + " g") IF GR_ECAL_PPRT > 0
                    ELSE "off") + ")".
     }
-    IF GR_CONT = 2 { SET mw TO "CONT BLUE (2EO, no site): the GRTLS phases, then the bailout hold below Mach " + GR_BAIL_MACH. }
+    IF GR_CONT = 2 { SET mw TO "CONT BLUE (" + grtlsEoWord() + ", no site): the GRTLS phases, then the bailout hold below Mach " + GR_BAIL_MACH. }
     IF GR_CONT = 2 AND GR_BLUE_SHORE AND GR_COAST["ok"] { SET mw TO mw + ", banked toward the coast (ours)". }
     IF SS_ON {
         noteEvent("OPS 6 SPLIT-S (ours: AIAA 87-2398's scheme, his choice) to " + SS_ENDS[0] + " / " + SS_ENDS[1]
@@ -1368,11 +1369,27 @@ FUNCTION grtlsEv {                          // the events line
         noteEvent("GRTLS RANGE CONTROL " + (CHOOSE "ON (" + GR["rcw"] + "): bank " + GR_RC_PHI + " toward the HAC side "
                   + GR["ysgn"] IF GR["rc"] ELSE "OFF (" + GR["rcw"] + ")") + tail).
     } ELSE IF kind = "TAEM" {
+        LOCAL eRaw IS GR["tg"]["eow"] - GR["tg"]["en"].   // GRTLS's own (the raw EOW when phase 4 handed over within seconds)
+        LOCAL eTaem IS grtlsTaemE().                      // the number TAEM's first cycle reads ("" = not built)
+        LOCAL ew IS "EOW-EN " + ROUND(eRaw) + " m, ES-EOW " + ROUND(GR["tg"]["es"] - GR["tg"]["eow"]) + " m (GRTLS raw, TAEM's own not built)".
+        IF eTaem:ISTYPE("Scalar") {
+            SET ew TO "EOW-EN " + ROUND(eTaem) + " m, ES-EOW " + ROUND(TG_STURN_DELTA - eTaem) + " m (TAEM's own; GRTLS raw EOW-EN "
+                      + ROUND(eRaw) + " m, ES-EOW " + ROUND(TG_STURN_DELTA - eRaw) + " m)".
+        }
         noteEvent("GRTLS -> TAEM (Mach under " + GR_MSW1 + (CHOOSE ", alpha at or under " + GR_AMAXLD IF SS_ON ELSE "")
-                  + "): EOW-EN " + ROUND(GR["tg"]["eow"] - GR["tg"]["en"])
-                  + " m, ES-EOW " + ROUND(GR["tg"]["es"] - GR["tg"]["eow"]) + " m, psha " + ROUND(GR["tg"]["psha_prev"])
+                  + "): " + ew + ", psha " + ROUND(GR["tg"]["psha_prev"])
                   + " deg" + tail).
     }
+}
+
+FUNCTION grtlsTaemE {                       // EOW - EN as TAEM's first cycle reads it: a throwaway TGINIT + GTP + TGCOMP on
+    IF NOT GR["tg"]:ISTYPE("Lexicon") OR GR["ysgn"] = 0 { RETURN "". }   //   the state now (the HAC of GR["ysgn"], phase 4's
+    RETURN grtlsRcE5(ldState(), GR["tg"]["psha_prev"]).   //   psha), without ECAL's TGCOMP 2.1.1; "" = no HAC yet
+}
+
+FUNCTION grtlsEoWord {                      // "3EO" when ops1's hand-off says a stage-2 3EO picked the mode, else "2EO"
+    IF (DEFINED HO_REC) { IF HO_REC:HASKEY("eo3") { IF HO_REC["eo3"] { RETURN "3EO". } } }
+    RETURN "2EO".
 }
 
 FUNCTION grtlsBlueWord {                    // a BLUE's bank in the event texts

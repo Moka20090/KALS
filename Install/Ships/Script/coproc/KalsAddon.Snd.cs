@@ -6,6 +6,10 @@
 // volume = Level x GameSettings.MASTER_VOLUME x UI_VOLUME, applied here (ignoreListenerVolume, so never counted twice) and
 // refreshed 5 times a second; every source stops when the scene changes (revert, quickload, KSC, flight) or the active vessel
 // changes, and pauses with the game (onGamePause / onGameUnpause, and Time.timeScale 0 as a poll).
+// T1198: and every sound a kOS processor started stops when that processor's program context is popped (the program ended, Ctrl+C
+// in the terminal): no kOS code runs after a break, so a script-side SNDSTOP never happens (SndPop.cs: kOS's IPopContextNotifyee,
+// plus the 5 Hz poll's check of the processor's context, for a reboot, which pops nothing). Sounds of other processors and the
+// game's own are untouched.
 // The clip comes from KSP's own GameDatabase (".wav" files in GameData become AudioClips at game start: url "KALS_CW/Sounds/<name>");
 // if that has none, the file is read here (16 bit PCM WAV, mono or stereo). One AudioSource per name on one root object.
 using System;
@@ -29,6 +33,7 @@ namespace KalsCoproc
         // one application of each slider (with both sliders at 1, Level 0.5 = the earlier loudness).
         public static float Level = 0.5f;
         static readonly HashSet<string> active = new HashSet<string>();   // names started and not stopped
+        static readonly Dictionary<string, KalsSndOwner> owner = new Dictionary<string, KalsSndOwner>();   // T1198: the processor that started each name
         static bool hooked, evPaused, curPaused;
         static float lastVol = -1f;
 
@@ -59,8 +64,19 @@ namespace KalsCoproc
         {
             foreach (KeyValuePair<string, AudioSource> kv in src)
                 try { if (kv.Value != null) { kv.Value.UnPause(); kv.Value.Stop(); } } catch (Exception) { }
-            active.Clear();
+            active.Clear(); owner.Clear();
             curPaused = evPaused || Time.timeScale <= 0f;   // T1009: consistent after the stop (Play pauses a new sound only while the game is)
+        }
+
+        // T1198: stop every sound the given processor started (its program context was popped)
+        public static void StopOwned(KalsSndOwner own)
+        {
+            if (own == null) return;
+            foreach (string n in new List<string>(active))
+            {
+                KalsSndOwner o;
+                if (owner.TryGetValue(n, out o) && ReferenceEquals(o, own)) Stop(n);
+            }
         }
 
         static void SetPaused(bool p)
@@ -85,6 +101,12 @@ namespace KalsCoproc
         public static void Poll()
         {
             Refresh();
+            if (owner.Count > 0)                                // T1198: a reboot clears the contexts without a pop notice
+                foreach (string n in new List<string>(active))
+                {
+                    KalsSndOwner o;
+                    if (owner.TryGetValue(n, out o) && o != null && o.Gone()) Stop(n);
+                }
             SetPaused(evPaused || Time.timeScale <= 0f);
         }
 
@@ -144,7 +166,7 @@ namespace KalsCoproc
             {
                 root = new GameObject("KalsSnd");
                 UnityEngine.Object.DontDestroyOnLoad(root);
-                src.Clear(); active.Clear();
+                src.Clear(); active.Clear(); owner.Clear();
                 root.AddComponent<KalsSndTick>();
                 Hook();
             }
@@ -160,7 +182,7 @@ namespace KalsCoproc
             return s;
         }
 
-        public static bool Play(string name, bool loop)
+        public static bool Play(string name, bool loop, KalsSndOwner own = null)
         {
             try
             {
@@ -174,6 +196,8 @@ namespace KalsCoproc
                 s.clip = c; s.loop = loop; s.volume = Vol();
                 s.Play();
                 active.Add(name);
+                owner[name] = own;
+                if (own != null) own.Stamp();
                 Poll();                                          // a sound started while the game is paused starts paused
                 if (curPaused) s.Pause();
                 return true;
@@ -191,6 +215,7 @@ namespace KalsCoproc
                 s.UnPause();                                     // T1009
                 s.Stop();
                 active.Remove(name);
+                owner.Remove(name);
                 return was;
             }
             catch (Exception) { return false; }
@@ -210,9 +235,19 @@ namespace KalsCoproc
 
     public partial class KalsAddon
     {
+        // T1198: one owner per processor, made at its first SNDPLAY (it holds the pop notifyee, which kOS keeps only by weak reference)
+        KalsSndOwner sndOwn;
+        KalsSndOwner SndOwner()
+        {
+            if (sndOwn != null) return sndOwn;
+            try { if (shared != null && shared.Cpu != null) sndOwn = new KalsSndOwner(shared.Cpu, () => KalsSnd.StopOwned(sndOwn)); }
+            catch (Exception) { sndOwn = null; }
+            return sndOwn;
+        }
+
         partial void RegisterSnd()
         {
-            AddSuffix("SNDPLAY", new TwoArgsSuffix<BooleanValue, StringValue, BooleanValue>((n, lp) => new BooleanValue(KalsSnd.Play(n == null ? "" : n.ToString(), lp != null && (bool)lp))));
+            AddSuffix("SNDPLAY", new TwoArgsSuffix<BooleanValue, StringValue, BooleanValue>((n, lp) => new BooleanValue(KalsSnd.Play(n == null ? "" : n.ToString(), lp != null && (bool)lp, SndOwner()))));
             AddSuffix("SNDSTOP", new OneArgsSuffix<BooleanValue, StringValue>(n => new BooleanValue(KalsSnd.Stop(n == null ? null : n.ToString()))));
             AddSuffix("SNDVOL", new OneArgsSuffix<BooleanValue, ScalarValue>(v => { KalsSnd.SetLevel((float)v.GetDoubleValue()); return BooleanValue.True; }));
         }

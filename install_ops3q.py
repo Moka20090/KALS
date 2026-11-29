@@ -1,4 +1,4 @@
-r"""KAL/S v1.0 install: installs this release into a KSP folder, fresh or over an earlier KAL/S or SOCK release (KAL/S
+r"""KAL/S v1.0.1 install: installs this release into a KSP folder, fresh or over an earlier KAL/S or SOCK release (KAL/S
 was called SOCK until v0.22). Double-click INSTALL.bat (beside this file), with KSP closed.
 
   1. Finds your KSP folders (the ones with KSP_x64.exe and GameData): this folder or one above it, Steam's libraries,
@@ -28,7 +28,7 @@ was called SOCK until v0.22). Double-click INSTALL.bat (beside this file), with 
      (its rows carried over), kept in the backup folder and removed.
   6. Raises kOS's instruction limit to 10000 and writes display.txt for the screen size, once, with the installed
      Ships\Script\sock_setup.py's ipu() and display() (no setup to run before each play session any more).
-  7. v1.0: the HUD is Holo HUD 1.0.0's, which this package BUNDLES (the HoloHUD folder beside this file: Holo HUD's own,
+  7. v1.0: the HUD is Holo HUD 1.0.1's, which this package BUNDLES (the HoloHUD folder beside this file: Holo HUD's own,
      unchanged release with its own installer). This installer runs that one first (HoloHUD\install_holohud.py
      --bundled), so INSTALL.bat alone gives a working KAL/S with its HUD: Ships\Script\hud, hud.ks, hud_build.py,
      lib\lib_hud.ks, lib_kmsg.ks, lib_logsw.ks, lib_screen.ks, the HUD sets hud_<w>x<h>..., GameData\HoloHUD,
@@ -37,8 +37,11 @@ was called SOCK until v0.22). Double-click INSTALL.bat (beside this file), with 
      HUD logs them in HoloHUD_install.txt. CROSS-AWARE: a NEWER Holo HUD already installed is kept (the bundled one never
      overwrites it), an equal or older one is brought up to date; --dry shows the decision; the folder list names the
      Holo HUD version in each KSP folder. The HUD eye is set in the game (hud_cal.ks).
-  8. Installs the HUD fonts (the Fonts folder beside this file) for your Windows user, with no administrator: each one
-     is copied to your own Fonts folder and listed in your registry. --no-fonts skips this; then it says how to do it.
+  8. Installs the HUD fonts (the Fonts folder beside this file: the six HUD Stroke fonts and DejaVu Sans Mono Bold, the
+     display windows' font) for your Windows user, with no administrator: each missing one is copied to your own Fonts
+     folder and listed in your registry; one already installed is skipped. It also checks that Consolas (the panels'
+     font; Windows ships it, it is not bundled) is installed and warns when it is not. --no-fonts skips the copying;
+     then it says how to do it.
 
     INSTALL.bat                     install or upgrade (asks which KSP folder, and before copying)
     INSTALL.bat --ksp "D:\KSP"      install into that folder
@@ -67,7 +70,7 @@ import time
 from collections import deque
 from contextlib import redirect_stdout
 
-RELEASE = 'KAL/S v1.0'
+RELEASE = 'KAL/S v1.0.1'
 HERE = os.path.dirname(os.path.abspath(__file__))
 SRC = os.path.join(HERE, 'Install')
 KNOWN = os.path.join(HERE, 'known_files.txt')
@@ -84,13 +87,13 @@ OWNED_NOW = ('GameData/KALS_Coproc/', 'GameData/SOCK_RealAero/', 'GameData/KALS_
 RENAMED = {'GameData/SockCoproc/': 'GameData/KALS_Coproc/', 'GameData/SOCK_RealAscent/': 'GameData/KALS_RealAscent/',
            'GameData/SOCK_ops3q/': 'GameData/KALS_kOS/', 'GameData/SOCK_Sites/': 'GameData/KALS_Sites/'}
 OWNED = OWNED_NOW + tuple(RENAMED)
-# T702 (v1.0): Holo HUD 1.0.0's files (KAL/S v0.2x shipped them; Holo HUD is its own release now): never copied,
+# T702 (v1.0): Holo HUD 1.0.1's files (KAL/S v0.2x shipped them; Holo HUD is its own release now): never copied,
 # replaced or removed by this installer, and dropped from KALS_install.txt (Holo HUD's installer and log own them)
 HANDED = re.compile(r'^(Ships/Script/(hud/|hud\.ks$|hud_build\.py$|hud_\d+x\d+(_fov\d+)?/|'
                     r'lib/lib_(hud|kmsg|logsw|screen)\.ks$)|GameData/(HoloHUD|kOS-Addons)/)', re.I)
 # the player's: kept when there (the logs' on / off switch)
 KEEP = {'Ships/Script/logging.txt'}
-# T1011: Holo HUD 1.0.0 is bundled (its own release, unchanged, in HoloHUD\ beside this file) and installed by its own installer
+# T1011: Holo HUD 1.0.1 is bundled (its own release, unchanged, in HoloHUD\ beside this file) and installed by its own installer
 HOLO_DIR = os.path.join(HERE, 'HoloHUD')
 HOLO_INSTALLER = os.path.join(HOLO_DIR, 'install_holohud.py')
 HOLO_VERSION = 'GameData/HoloHUD/HoloHUD.version'
@@ -104,6 +107,7 @@ RUNTIME = re.compile(r'^Ships/Script/(deorbit_plan\.txt|family\.txt|traj_bg\.txt
 # the mods the release needs, by their GameData folder (or a file pattern): a missing one is a warning
 NEEDS = [('kOS', 'kOS'), ('Principia', 'Principia'), ('Kopernicus', 'Kopernicus'), ('Sol (the planet pack)', 'Sol-Configs'),
          ('ModuleManager', 'ModuleManager.*.dll'), ('B9PartSwitch', 'B9PartSwitch'),
+         ('TweakScale (the launch craft carry its scale data)', 'TweakScale'),         # T1234 (owner K101)
          ('SOCK (Benjee10 Shuttle Orbiter Construction Kit)', 'Benjee10_shuttleOrbiter'),
          ('Benjee10 shared assets', 'Benjee10_sharedAssets'), ('Rocket Motor Menagerie (the SSMEs)', 'RocketMotorMenagerie'),
          ('Conformal Decals', 'ConformalDecals'),
@@ -125,7 +129,9 @@ NOTICES = [('FerramAerospaceResearch',
             "FAR found: KAL/S will use its FAR patches. FAR support is newer and less tested than stock; see Requirements in README.md.")]
 # the HUD's fonts (Fonts\ beside this file): kOS draws only a font installed in Windows; without them the HUD is in Arial
 FONTS = ['HUD Stroke', 'HUD Stroke Wide 092', 'HUD Stroke Wide 116', 'HUD Stroke Wide 127', 'HUD Stroke Wide 140',
-         'HUD Stroke Wide 148']
+         'HUD Stroke Wide 148', 'DejaVu Sans Mono Bold']
+# the file in Fonts\ of a font that is not '<name without spaces>-Regular.ttf' (DejaVu's own file name)
+FONT_FILES = {'DejaVu Sans Mono Bold': 'DejaVuSansMono-Bold.ttf'}
 # T191: the HUD eye presets (lib_hud.ks HD_EYE_PRESETS: m forward, up, right of the forward fuselage; CENTERED is its
 # built-in HD_EYE_DEF, so it needs no file); the file is the one hud_cal.ks's SAVE writes and HUD CAM reads
 HUD_EYE = 'Ships/Script/hud_eye_cal.json'
@@ -521,9 +527,8 @@ def has(gd, pat):
 def ksp_running():
     if os.name != 'nt':
         return False
-    # Read tasklist's output as bytes, not text: it prints in the console's code page (cp866 on Russian Windows,
-    # cp850 / cp437 elsewhere), which Python 3.15 no longer decodes by default (UTF-8 mode), so text=True crashed
-    # the installer on non-English Windows. The image name is plain ASCII in every code page.
+    # bytes, never decoded: tasklist's text is in the Windows code page (a text decode broke on a non-English one)
+    # (the public repo's PR #2, commit 8754f6e)
     out = subprocess.run(['tasklist', '/FI', 'IMAGENAME eq KSP_x64.exe'], capture_output=True).stdout or b''
     return b'ksp_x64.exe' in out.lower()
 
@@ -890,7 +895,7 @@ def fonts_missing():
 
 def font_file(name):
     """The file in Fonts\\ for a HUD font: 'HUD Stroke Wide 092' -> 'HUDStrokeWide092-Regular.ttf'."""
-    return name.replace(' ', '') + '-Regular.ttf'
+    return FONT_FILES.get(name) or name.replace(' ', '') + '-Regular.ttf'
 
 
 def font_user_dir():
@@ -900,13 +905,17 @@ def font_user_dir():
 
 def font_plan():
     """--dry: what the install would do with the HUD fonts (writes nothing)."""
-    if '--no-fonts' in ARGS or os.name != 'nt':
+    if os.name != 'nt':
+        return
+    check_consolas()
+    if '--no-fonts' in ARGS:
         return
     miss = fonts_missing()
     if not miss:
+        print('--dry: all %d fonts (the HUD fonts and DejaVu Sans Mono Bold) are installed already; nothing to copy.' % len(FONTS))
         return
-    print('--dry: %d HUD font(s) not installed for your user would be copied to %s and listed for it (%s).'
-          % (len(miss), font_user_dir(), ', '.join(miss)))
+    print('--dry: %d of the %d fonts not installed for your user would be copied to %s and listed for it (%s); installed already: %s.'
+          % (len(miss), len(FONTS), font_user_dir(), ', '.join(miss), ', '.join(f for f in FONTS if f not in miss) or 'none'))
 
 
 def install_user_fonts(miss):
@@ -937,6 +946,40 @@ def install_user_fonts(miss):
     return done
 
 
+def consolas_installed():
+    """True when Consolas is installed: in HKLM's or HKCU's Fonts list, or its file (consola.ttf) in the system or the
+    user's font folder; None when none of those can be read."""
+    if os.name != 'nt':
+        return None
+    import winreg
+    seen = False
+    for root in (winreg.HKEY_LOCAL_MACHINE, winreg.HKEY_CURRENT_USER):
+        try:
+            if any(n.startswith('Consolas') for n in registered_fonts(root)):
+                return True
+            seen = True
+        except OSError:
+            pass
+    for d in (os.path.join(os.environ.get('WINDIR', r'C:\Windows'), 'Fonts'), font_user_dir()):
+        if os.path.isfile(os.path.join(d, 'consola.ttf')):
+            return True
+    return False if seen else None
+
+
+def check_consolas():
+    """Consolas is Microsoft's font and is not bundled: when it is not installed, a WARNING (the install goes on)."""
+    have = consolas_installed()
+    if have is None:
+        print('Could not check whether the Consolas font is installed. See Install in README.md.')
+    elif have:
+        print('Font check: Consolas is installed.')
+    else:
+        print('WARNING: the Consolas font is not installed. KAL/S\'s panels (the failure and utility windows) are drawn in')
+        print('Consolas; without it Windows falls back to Arial, so their text looks wrong (wider, uneven, overlapping).')
+        print('Windows 10 and 11 and Microsoft Office ship Consolas: restore it from Settings > Personalization > Fonts or')
+        print('install Office, then restart KSP. The install goes on.')
+
+
 def tell_fonts(miss):
     """The HUD fonts that could not be installed here: how to install them by hand."""
     folder = os.path.join(HERE, 'Fonts')
@@ -950,17 +993,22 @@ def tell_fonts(miss):
 
 def check_fonts():
     """T947: installs the HUD fonts missing for this user (no administrator; --no-fonts skips it), then says so."""
+    check_consolas()
     miss = fonts_missing()
     if miss is None:
         print('Could not check whether the HUD fonts are installed. See Install in README.md.')
         return
+    skipped = [f for f in FONTS if f not in miss]
+    if skipped:
+        print('Fonts already installed, skipped: %s.' % ', '.join(skipped))
     if not miss:
         return
     if '--no-fonts' in ARGS:
         tell_fonts(miss)
         return
     try:
-        install_user_fonts(miss)
+        for f in install_user_fonts(miss):
+            print('Font installed for your user: %s.' % f)
     except OSError as e:
         print('Could not install the HUD fonts for your user (%s).' % e)
     still = fonts_missing()

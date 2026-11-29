@@ -350,7 +350,7 @@ namespace KalsCoproc
                 case "SW 01": return new string[] { Scope(prog) };
                 case "SW 02":
                     if (prog == "OPS1") return new string[] { "ASCENT" };
-                    if (prog == "OPS2") return new string[0];     // No SW 02 in orbit (ORBIT BURN is not a failure target for v1.0)
+                    if (prog == "OPS2") return new string[] { "ORBIT BURN" };     // T1109 (T1000 option A): the burn's PEG 4 / PEG 8 target task lost, the burn flies PEG 7; drawn at a burn point only (Rand and HazardNow skip it in OPS2)
                     return new string[] { phase == "TAEM" || phase == "A/L" ? phase : "ENTRY" };
                 case "SW 03": return new string[] { "PAGE" };
             }
@@ -483,8 +483,8 @@ namespace KalsCoproc
                 new SimStep(-60, "OMS 02", "L/R", "70 %", "P").Op(OptPair), new SimStep(0, "OMS 03", "~0", "", "P").Op(OptPair)),
             new SimTemplate("GIMBAL AT TIG", "OMS1_TIG OMS2_TIG BURN_TIG DEORBIT_TIG", Easy, "A LOCKED GIMBAL JUST BEFORE THE BURN",
                 new SimStep(-60, "OMS 03", "L/R", "", "P")),
-            new SimTemplate("THE WRONG PAGE", "DEORBIT_TIG", Normal, "THE BURN PAGE FROZEN, THEN FROZEN AGAIN",
-                new SimStep(-120, "SW 03", "PAGE", "FROZEN", "T"),
+            new SimTemplate("THE WRONG PAGE", "DEORBIT_TIG", Normal, "THE BURN PAGE FROZEN, THEN THE BURN GUIDANCE",
+                new SimStep(-120, "SW 03", "PAGE", "FROZEN", "T"), new SimStep(-10, "SW 02", "ORBIT BURN", "", "T"),
                 new SimStep(-10, "SW 03", "PAGE", "FROZEN", "T").Lv(Hard).Soft()),
             new SimTemplate("GPC SHUFFLE", "DEORBIT_TIG", Hard, "A GPC RESTARTS, THEN ANOTHER, AT IGNITION",
                 new SimStep(-20, "DPS 02", "G1/G2/G3/G4", "", "T"), new SimStep(0, "DPS 02", "~0", "", "T")),
@@ -891,6 +891,9 @@ namespace KalsCoproc
                 foreach (F f in l) if ((f.C == "SW 01" || f.C == "SW 02") && !f.Fixing) sw++;
                 if (!hardUp && sw > 1) return "MANUAL FLIGHT (EASY / NORMAL: ONE SOFTWARE LOSS)";
             }
+            // T1109 (T1000 option A): the burn's guidance lost (PEG 4 / PEG 8 -> PEG 7) never stands with an OMS engine failure: the worst measured case is PEG 7 with one engine out 5 s in (28.8 km at the entry interface)
+            if (code == "SW 02" && target == "ORBIT BURN") { foreach (F f in l) if (f.C == "OMS 01" || f.C == "OMS 02" || f.C == "OMS 03") return "BURN (AN OMS ENGINE IS DOWN)"; }
+            if (code == "OMS 01" || code == "OMS 02" || code == "OMS 03") { foreach (F f in l) if (f.C == "SW 02" && f.T == "ORBIT BURN") return "BURN (GUIDANCE IS LOST)"; }
             // After the specific floors (their words stay): a part with a standing failure (a permanent one, or a transient not yet cleared)
             // takes no second failure of any mode (a flight: a permanent forward RCS failure, then the same jets failed transiently)
             string pk = PartKey(code, target);
@@ -1564,7 +1567,7 @@ namespace KalsCoproc
             if (!got) return 0;
             double lead = LeadLo[lv] + Draw(s) * (LeadHi[lv] - LeadLo[lv]);
             double due = p.Shift > 0 ? edgeUt + p.Shift + lead : edgeUt - lead;
-            if (Prog == "OPS2" && p.Shift == 0 && code.StartsWith("OMS", StringComparison.Ordinal) && Draw(s) < 0.5)
+            if (Prog == "OPS2" && p.Shift == 0 && (code.StartsWith("OMS", StringComparison.Ordinal) || code == "SW 02") && Draw(s) < 0.5)
                 due = edgeUt + OrbitInLo + Draw(s) * (OrbitInHi - OrbitInLo);                 // inside the burn, x s after its TIG (after the quiet time)
             Add(code, tgt, val, mod, Math.Max(vn, due), "POINT " + name);
             return 1;
@@ -1641,6 +1644,7 @@ namespace KalsCoproc
                     if (s.IndexOf(fc.Code, t) >= 0) continue;
                     if (RudderRule(fc.Code) && IsRudder(t) && !RudderOk(floorLv > 0 ? floorLv : Clamp(s.Difficulty))) continue;       // No rudder half below BRUTAL / with no pilot
                     if (floorLv > 0 && prog == "OPS2" && fc.Code.StartsWith("OMS", StringComparison.Ordinal)) continue;     // the burns' points own the OMS engines
+                    if (prog == "OPS2" && fc.Code == "SW 02") continue;     // T1109: and SW 02 ORBIT BURN (no burn running in coast: only a burn point or a scenario draws it)
                     if (floorLv > 0 && !Feasible(s, fc.Code, t, floorLv, now)) continue;       // SimSup's own draws skip what the floors would refuse
                     cs.Add(fc.Code); ts.Add(t); ws.Add(h); tot += h;
                 }

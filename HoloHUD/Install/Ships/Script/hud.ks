@@ -43,9 +43,8 @@ FUNCTION huInfo {
     LOCAL t IS ROUND(hdRate, 0) + " Hz".
     IF huMsg <> "" { SET t TO huMsg. }
     SET huLInfo:TEXT TO t.
-    IF HD_CS_STATE <> huCsLast {                    // the drawing path goes to the log, not to the window
+    IF HD_CS_STATE <> huCsLast {                    // T1013: the drawing path is not printed (no log-only call here)
         SET huCsLast TO HD_CS_STATE.
-        kmSay("HUD: the update runs in " + HD_CS_STATE + ".", "I").
     }
 }
 

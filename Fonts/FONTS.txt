@@ -8,6 +8,20 @@ like the real Space Shuttle HUD's lettering.
   HUDStrokeWide148-Regular.ttf    "HUD Stroke Wide 148"  the pitch ladder      (18 px)
 Each Wide font has the stroke that draws the same line width at its size. The HUD picks the one for each text slot.
 
-Install: select all six, right-click, "Install for all users" (Windows 11: under "Show more options"; it needs an
+  DejaVuSansMono-Bold.ttf         "DejaVu Sans Mono Bold" the display windows' font (taem / entry / ascent pages, the
+                                  caution and warning page, the OMS pages ...)
+    DejaVu Sans Mono 2.35, Bold, 331536 bytes, sha256
+    baada9a5172fe20886251aff0433fc38461912d5daf07287e7bee56620a8da96
+    DejaVu's own file as it ships with matplotlib 3.11.2 (not re-saved or edited by us). Licence: DejaVu-LICENSE.txt
+    (Bitstream Vera + DejaVu public domain changes: free to use and redistribute with the licence text). The
+    installer installs it with the six above; without it a high-resolution screen (e.g. a 2880 x 1800 laptop) falls
+    back to another font and the display text overlaps.
+
+Install: INSTALL.bat does it for you (for your Windows user, no administrator; a font already installed is skipped).
+By hand: select all seven, right-click, "Install for all users" (Windows 11: under "Show more options"; it needs an
 administrator), then restart KSP. kOS draws only fonts installed in Windows; without these the HUD text is in Arial.
 Remove: Windows Settings > Personalization > Fonts, pick each one, Uninstall.
+
+Consolas (the failure and utility panels' font) is Microsoft's font and is NOT bundled: Windows 10 / 11 and Microsoft
+Office ship it. INSTALL.bat checks that it is installed and prints a WARNING when it is not (the install goes on);
+without it those panels fall back to Arial and their text looks wrong.

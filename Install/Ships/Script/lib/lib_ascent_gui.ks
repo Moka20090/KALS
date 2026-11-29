@@ -47,6 +47,8 @@
 GLOBAL ASC_GUI_ETM IS 60.
 GLOBAL ASC_GUI_ETM_FT IS 240.
 GLOBAL ASC_TAL_BAN IS LIST().          // the TAL sites banned for weather in the box (ACCEPT: out of ASC_TAL_SITES)
+GLOBAL ASC_TAL_WT IS LIST().           // T1099: the TAL sites held back for weight (the orbiter with no OMS over the site's limit: ops1q asc_tal_wt_bad)
+GLOBAL ASC_TAL_WT_M IS -1.             // t: that mass (OMS empty, the monoprop dump taken), -1 not measured
 
 // THE LAUNCH SITE: the site of ASC_SITES whose RTLS runway is nearest the pad at (lat, lng), the great circle on
 // ASC_R: LIST(the site, that distance m)
@@ -369,6 +371,9 @@ FUNCTION asc_gui_target {
   LOCAL tls0 IS ASC_TAL_SITES:COPY.
   LOCAL ban IS LEXICON().
   FOR st IN tls0 { SET ban[st] TO ASC_TAL_BAN:CONTAINS(st). }
+  LOCAL wtb IS LEXICON().              // T1099: a site NO WT (too heavy without its OMS): shown so, not pressable
+  FOR st IN tls0 { SET wtb[st] TO FALSE. }
+  LOCAL mzo IS -1.                     // the orbiter's mass with no OMS (asc_tal_zero_m's rule), once weighed
   LOCAL bT IS LEXICON().
   LOCAL wT IS 0.                       // no TAL site (Vandenberg): no weather section
   IF tls0:LENGTH > 0 {
@@ -411,7 +416,7 @@ FUNCTION asc_gui_target {
   UNTIL done {
     IF bN:TAKEPRESS { SET dir TO 1. SET dirty TO TRUE. }
     IF bS:TAKEPRESS { SET dir TO -1. SET dirty TO TRUE. }
-    FOR st IN tls0 { IF bT[st]:TAKEPRESS { SET ban[st] TO NOT ban[st]. SET dirty TO TRUE. } }   // a press toggles GO / NO WX
+    FOR st IN tls0 { IF bT[st]:TAKEPRESS AND NOT wtb[st] { SET ban[st] TO NOT ban[st]. SET dirty TO TRUE. } }   // a press toggles GO / NO WX
     IF bDef:TAKEPRESS {
       SET fApo:TEXT TO tA0.
       SET fInc:TEXT TO tI0.
@@ -440,11 +445,17 @@ FUNCTION asc_gui_target {
       uiChoiceShow(bN, "NORTH", dir > 0).
       uiChoiceShow(bS, "SOUTH", dir < 0).
       LOCAL tgo IS LIST().                // the sites GO
+      SET mzo TO -1.
+      IF ob[0] > 0 { SET mzo TO ob[0] - ob[1] - asc_tal_mono_x(). }
+      LOCAL wtx IS "".
       FOR st IN tls0 {
-        IF ban[st] { uiChoiceShow(bT[st], uiColor(st + " NO WX", UI_WARN), FALSE). }   // off the amber too
+        SET wtb[st] TO asc_tal_wt_bad(st, mzo).
+        IF wtb[st] { SET wtx TO wtx + st + " " + asc_gui_f1(mzo) + " T WITHOUT OMS, OVER " + asc_gui_f1(ASC_TAL_LAND_MAX[st]) + " T. ". }
+        IF wtb[st] { uiChoiceShow(bT[st], uiColor(st + " NO WT", UI_WARN), FALSE). }   // T1099: too heavy, not selectable
+        ELSE IF ban[st] { uiChoiceShow(bT[st], uiColor(st + " NO WX", UI_WARN), FALSE). }   // off the amber too
         ELSE { uiChoiceShow(bT[st], st + " GO", TRUE). tgo:ADD(st). }
       }
-      IF tls0:LENGTH > 0 { SET wT:TEXT TO CHOOSE "ALL NO WX: NO TAL" IF tgo:LENGTH = 0 ELSE "". }
+      IF tls0:LENGTH > 0 { SET wT:TEXT TO wtx + (CHOOSE (CHOOSE "ALL NO WX: NO TAL" IF wtx = "" ELSE "NO TAL SITE LEFT") IF tgo:LENGTH = 0 ELSE ""). }
       LOCAL tsum IS "  TAL " + tgo:JOIN(" ").
       IF tgo:LENGTH = 0 { SET tsum TO "  " + (CHOOSE uiColor("NO TAL", UI_WARN) IF tls0:LENGTH > 0 ELSE "NO TAL"). }
       SET good TO TRUE.
@@ -552,7 +563,9 @@ FUNCTION asc_gui_target {
     SET ASC_HDG_DELTA TO asc_gui_az(inc, lat) - az0.
     LOCAL op IS LIST().                   // the GO sites fly; the banned are gone for the flight
     SET ASC_TAL_BAN TO LIST().
-    FOR st IN tls0 { IF ban[st] { ASC_TAL_BAN:ADD(st). } ELSE { op:ADD(st). } }
+    SET ASC_TAL_WT TO LIST().
+    SET ASC_TAL_WT_M TO mzo.
+    FOR st IN tls0 { IF wtb[st] { ASC_TAL_WT:ADD(st). } ELSE IF ban[st] { ASC_TAL_BAN:ADD(st). } ELSE { op:ADD(st). } }
     SET ASC_TAL_SITES TO op.
     SET ASC_OMS_ONORB TO onorb.           // the on-orbit allowance kept
     IF ax[0] >= 0 {                       // the estimate, for the log (ops1q: "#astpre")

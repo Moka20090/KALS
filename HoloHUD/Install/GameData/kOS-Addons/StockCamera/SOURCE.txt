@@ -1,4 +1,4 @@
-kOS StockCamera 0.3.1 -- bundled with Holo HUD 1.0.0 (THIS FOLDER IS NOT PART OF HOLO HUD)
+kOS StockCamera 0.3.1 -- bundled with Holo HUD 1.0.1 (THIS FOLDER IS NOT PART OF HOLO HUD)
 ================================================================================================
 
 What it is   The kOS addon that adds ADDONS:CAMERA to kOS, including FREECAMERA (full-pose camera control), which Holo HUD's

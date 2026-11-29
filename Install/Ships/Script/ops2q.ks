@@ -1046,7 +1046,10 @@ FUNCTION o2qPgMnvr {
     IF NOT o2qPeg4() AND NOT o2qP4Ok() { gdim:ADD(0). }
     LOCAL w8 IS o2qP8Why().                  // PEG 8 dim (its reason on ENT) unless the loaded burn is a Principia / n-body one
     IF w8 <> "" { gdim:ADD(2). SET gwhy[2] TO "-". }   // dim, no text on ENT
+    LOCAL gsv IS o2Val["guid"].              // T1109: PEG 7 shown while SW 02 holds the burn's PEG 4 / PEG 8 target task (the selection itself is put back below)
+    SET o2Val["guid"] TO o2qGuidShow().
     o2Choice(pg, "guid", 2, LIST(LIST(8, "PEG 4"), LIST(15, "PEG 7"), LIST(22, "PEG 8")), NOT ro, gdim, gwhy).
+    SET o2Val["guid"] TO gsv.
     IF sh { o2Read(pg, 2, 49, o2Cd(tig - TIME:SECONDS)). }
     // row 3: BURN (the FPLN tree name; the source choice while there are several plan files) | WT
     o2Seg(pg, 3, 1, "BURN").
@@ -1118,8 +1121,7 @@ FUNCTION o2qPgMnvr {
     } ELSE { o2Seg(pg, 11, 1, "PEG 4  C1 -----  C2 -----  HT ---.-", "D"). o2Seg(pg, 11, 42, "THETA T  ----", "D"). }
     // rows 12-15: the VGO block (TOT with TBRN / TGO, VGX .. VGZ in LVLH; HA over HP in the right column)
     LOCAL gt IS 0.
-    LOCAL gdl IS o2qGdLost().                // SW 02 ORBIT BURN: the guidance-fed rows (TGO once the burn runs, VGX / VGY / VGZ) show dashes, VGO TOT stays
-    IF sh {
+    IF sh {                                  // T1109: SW 02 ORBIT BURN = PEG 7: TGO and VGX / VGY / VGZ stay live (the dV count's own; GUID above shows PEG 7)
         // VGO in LVLH (X forward along the motion, Y per O2_LH, Z down; the axes of the page's DVX / DVY / DVZ).
         // Before the ignition the frame is the one AT THE BURN'S CENTRE (the planned DV's own: the rows read DVX / DVY / DVZ); from the ignition and after the cut it is the orbiter's LVLH NOW (the burn's VGO is fixed in inertial space, it turns in LVLH as the orbit goes round).
         LOCAL g IS CHOOSE o2qRes["peg"]["vgo"] IF post ELSE o2qVgo().
@@ -1134,10 +1136,10 @@ FUNCTION o2qPgMnvr {
         }
         IF post { SET tg TO 0. }
         o2Seg(pg, 12, 1, "VGO"). o2Seg(pg, 12, 8, "TOT"). o2Read(pg, 12, 12, o2F(gt, 5, 1)). o2Seg(pg, 12, 18, "m/s").
-        o2Seg(pg, 12, 42, CHOOSE "TGO" IF burnt ELSE "TBRN"). o2Read(pg, 12, 49, CHOOSE "-----" IF (gdl AND burnt) ELSE o2Ms(tg)).
-        o2Seg(pg, 13, 3, "VGX"). o2Read(pg, 13, 8, CHOOSE "------" IF gdl ELSE o2Sv(gb[0], 5, 1)).
-        o2Seg(pg, 14, 3, "VGY"). o2Read(pg, 14, 8, CHOOSE "------" IF gdl ELSE o2Sv(gb[1], 5, 1)).
-        o2Seg(pg, 15, 3, "VGZ"). o2Read(pg, 15, 8, CHOOSE "------" IF gdl ELSE o2Sv(gb[2], 5, 1)).
+        o2Seg(pg, 12, 42, CHOOSE "TGO" IF burnt ELSE "TBRN"). o2Read(pg, 12, 49, o2Ms(tg)).
+        o2Seg(pg, 13, 3, "VGX"). o2Read(pg, 13, 8, o2Sv(gb[0], 5, 1)).
+        o2Seg(pg, 14, 3, "VGY"). o2Read(pg, 14, 8, o2Sv(gb[1], 5, 1)).
+        o2Seg(pg, 15, 3, "VGZ"). o2Read(pg, 15, 8, o2Sv(gb[2], 5, 1)).
         LOCAL ea IS CHOOSE o2qRes["ea"] IF post ELSE (CHOOSE o2qB["ea"] IF ro ELSE o2qAfter(o2qCentre(), d)).
         LOCAL ec IS o2qEls().
         o2Seg(pg, 13, 42, "HA"). o2Seg(pg, 13, 49, "TGT"). o2Read(pg, 13, 53, o2F(o2qKm(ea["ra"]), 5, 1)).
@@ -2278,6 +2280,11 @@ FUNCTION o2qSetVal {                         // a value changed
     }
     IF id = "tig" OR id = "dvx" OR id = "dvy" OR id = "dvz" { SET o2qArmed TO FALSE. }
     IF id = "guid" {
+        IF ROUND(o2Val["guid"]) = 2 AND o2qLoaded() AND o2p8Why(o2qLoad["node"]) <> "" {   // T1134: PEG 8 needs a Principia / n-body burn; a deorbit load (node -1) refuses it: the value goes back to PEG 7
+            SET o2Val["guid"] TO 1.
+            o2qSay(o2p8Why(o2qLoad["node"]), "Y").
+            RETURN.
+        }
         SET o2qArmed TO FALSE.
         SET o2qP4 TO LEXICON().
         IF o2qGuidWas = 2 AND ROUND(o2Val["guid"]) <> 2 { o2qP8Dv0(). }   // PEG 8 left: the planned dV back
@@ -2439,7 +2446,7 @@ FUNCTION o2qExec {                           // EXEC: the armed burn's sequence
     IF o2qSeq <> "" { o2qSay("BURN SEQUENCE RUNNING", "Y"). RETURN. }
     IF NOT o2qArmed { o2qSay("NOT ARMED", "Y"). RETURN. }
     IF o2qDvTot() < 0.05 { o2qSay("NO DV TO BURN", "Y"). RETURN. }
-    IF o2qPeg4() { IF o2qP4:LENGTH = 0 OR o2qP4["nosol"] { o2qSay("PEG 4: NO SOLUTION", "Y"). RETURN. } }
+    IF o2qPeg4() AND NOT o2qGdLost() { IF o2qP4:LENGTH = 0 OR o2qP4["nosol"] { o2qSay("PEG 4: NO SOLUTION", "Y"). RETURN. } }   // T1122: SW 02 holds the guidance: o2qSeqStart flies PEG 7 (o2qP4Fall)
     LOCAL ig IS o2qUtOf(o2Val["tig"]).
     IF ig < TIME:SECONDS + O2Q_MIN_LEAD { o2qSay("TIG TOO CLOSE: NEEDS " + O2Q_MIN_LEAD + " S AHEAD", "Y"). RETURN. }
     IF ig < TIME:SECONDS + O2Q_ALIGN_LEAD {  // The MNVR to the burn attitude needs its time too (a sequence with a TIG over O2Q_ALIGN_LEAD away warps first)
@@ -2696,14 +2703,23 @@ FUNCTION o2qWarpOrSetup {                    // after EXEC (and after the MNVR p
 FUNCTION o2qSeqStart {                       // the burn on the page, frozen: PEG 7's VGO at the centre's LVLH
     PARAMETER ig.
     LOCAL k8 IS o2qPeg8().                   // PEG 8 flies when the page has a shot; else the planned dV as PEG 7 (the fallback)
-    IF k8 AND (o2qP8:LENGTH = 0 OR o2qP8["nosol"] OR o2qP8["nres"] = 0) {
+    LOCAL fb4 IS o2qP4Fall().                // T1122: SW 02 ORBIT BURN holds the guidance and no PEG 4 solution is held: the planned dV flies as PEG 7
+    IF k8 AND o2qP8Fall() {                  // T1122: the same for PEG 8 (no shot held): PEG 7 on the planned dV, the SELECTION kept (RESTART SW gives PEG 8 back; o2qP8Drop would put GUID on PEG 7 for good)
+        SET k8 TO FALSE.
+        o2qP8Dv0().
+        o2qLogLine("EXEC PEG 8 -> PEG 7: SW 02 ORBIT BURN holds the guidance and no PEG 8 shot is held: the planned dV flies, the aim from the burn's centre").
+    } ELSE IF k8 AND (o2qP8:LENGTH = 0 OR o2qP8["nosol"] OR o2qP8["nres"] = 0) {
         SET k8 TO FALSE.
         o2qP8Drop("PEG 8: " + (CHOOSE o2qP8["why"]:TOUPPER IF o2qP8:LENGTH > 0 AND o2qP8["why"] <> "" ELSE "NO SOLUTION") + ": BACKUP SW PEG 7").
+    }
+    IF fb4 {                                 // (DVX .. DVZ may be a stale PEG 4 VGO: the planned dV back, as a PEG 8 left)
+        o2qP8Dv0().
+        o2qLogLine("EXEC PEG 4 -> PEG 7: SW 02 ORBIT BURN holds the guidance and no PEG 4 solution is held: the planned dV flies, the aim from the burn's centre").
     }
     LOCAL dv IS o2qDv().
     LOCAL tb IS o2qTb(o2qDvTot()).
     LOCAL ct IS ig + tb / 2.
-    LOCAL k4 IS o2qPeg4().
+    LOCAL k4 IS o2qPeg4() AND NOT fb4.
     SET o2qB TO LEXICON("ig", ig, "tb", tb, "dv", dv:COPY, "peg", CHOOSE o2qP4 IF k4 ELSE (CHOOSE o2qP8 IF k8 ELSE o2pNew(dv, o2qFrameAt(ct))),
         "gn", CHOOSE "PEG 4" IF k4 ELSE (CHOOSE "PEG 8" IF k8 ELSE "PEG 7"), "eng", o2qOms(),
         "ea", o2qAfter(ct, dv), "src", o2qLoad["src"], "tree", o2qLoad["tree"], "node", o2qLoad["node"], "type", o2qLoad["type"], "tag", o2qLoad["tag"], "d", o2qLoad["d"], "lit", FALSE,
@@ -2749,10 +2765,14 @@ FUNCTION o2qSeqStart {                       // the burn on the page, frozen: PE
     o2qWarpOrSetup().
 }
 
-// ---- SW 02 GUIDANCE LOST (ORBIT BURN). The burn's GUIDANCE halts, nothing else: no VGO re-solve (PEG 4 cycle, PEG 8 shot, the
-// page's syncs), no aim update (o2qAimTv, o2p4Aim, o2qAimPre's solve): the attitude the PEG last commanded is held (the DAP's own hold:
-// SW 01 is separate). The engines' dV count (o2pSense) stays live, so VGO along falls with what was sensed and the burn ends on the
-// plan's dV (o2pEnd CUT) or the time guard. TGO and VGX / VGY / VGZ on the page blank; VGO TOT (the dV counter) stays.
+// ---- SW 02 GUIDANCE LOST (ORBIT BURN) = the PEG 4 / PEG 8 TARGET TASK LOST (T1109 = T1000 option A): the burn falls back to PEG 7, the external-dV mode.
+// No VGO re-solve (PEG 4 cycle, PEG 8 shot, the page's syncs), no aim update (o2qAimTv, o2p4Aim, o2qAimPre's solve): the attitude the PEG last
+// commanded is held (the DAP's own hold: SW 01 is separate). The engines' dV count (o2pSense) stays live, so VGO along falls with what was sensed and
+// the burn ends on the plan's dV (o2pEnd CUT) or the time guard: PEG 7's own count. The page says so: GUID shows PEG 7 (o2qGuidShow) with a MSG
+// "PEG 4 LOST: PEG 7", and TGO and VGX / VGY / VGZ stay live (they come from the dV count, no guidance needed). RESTART SW brings the selected PEG back.
+// (T1109 proof: in the offline VM the deorbit with the loss at 5-80 % of the dV misses the entry interface by 2-19 km, FPA under 0.002 deg; the entry
+// guidance absorbs 30 km / 0.006 deg with no saturation. NOT flown stacked on an OMS engine failure: SimSup refuses the pair. With an engine out AFTER the
+// loss the held aim is wrong (tests/o2peg_selftest T1109: 941 km): the aim following VGO is the follow-up if a crew can stack them by hand.)
 FUNCTION o2qGdLost {                         // TRUE while SW 02 holds the burn's guidance (O(1) with no failure: flfxSwLost's empty-list exit)
     IF NOT (DEFINED FLFX_SWPROG) { RETURN FALSE. }
     RETURN flfxSwGuid("ORBIT BURN").
@@ -2764,10 +2784,33 @@ FUNCTION o2qGdEdge {                         // o2qGdLost, and the loss / the re
         IF gl {
             LOCAL al IS "-".
             IF o2qSeq <> "" { IF o2qB:HASKEY("peg") { SET al TO "" + ROUND(o2pAlong(o2qB["peg"]), 3). } }
-            o2qLogLine("SW 02 ORBIT BURN GUIDANCE LOST (sequence " + o2qSeq + ", burn lit " + (CHOOSE "yes" IF (o2qSeq <> "" AND o2qB:HASKEY("lit") AND o2qB["lit"]) ELSE "no") + ", VGO along " + al + " m/s): no VGO re-solve, the aim is held, the dV count flies on to the plan's dV (cut at VGO 0, the time guard bounds it)").
-        } ELSE { o2qLogLine("SW 02 ORBIT BURN GUIDANCE RESTARTED: VGO and the aim re-solve from the state (RESTART SW)"). }
+            o2qLogLine("SW 02 ORBIT BURN GUIDANCE LOST (sequence " + o2qSeq + ", burn lit " + (CHOOSE "yes" IF (o2qSeq <> "" AND o2qB:HASKEY("lit") AND o2qB["lit"]) ELSE "no") + ", GUID was " + o2qGuidWord(ROUND(o2Val["guid"])) + ", VGO along " + al + " m/s): PEG 7 from here: no VGO re-solve, the aim is held, the dV count flies on to the plan's dV (cut at VGO 0, the time guard bounds it)").
+            IF o2qLoaded() AND ROUND(o2Val["guid"]) <> 1 { o2qSay(o2qGuidWord(ROUND(o2Val["guid"])) + " LOST: PEG 7", "Y"). }
+        } ELSE {
+            o2qLogLine("SW 02 ORBIT BURN GUIDANCE RESTARTED: VGO and the aim re-solve from the state (RESTART SW), GUID " + o2qGuidWord(ROUND(o2Val["guid"]))).
+            IF o2qLoaded() AND ROUND(o2Val["guid"]) <> 1 { o2qSay("RESTART SW: " + o2qGuidWord(ROUND(o2Val["guid"])), "V"). }
+        }
     }
     RETURN gl.
+}
+FUNCTION o2qGuidWord {                       // the GUID word of the page's selection (0 PEG 4, 1 PEG 7, 2 PEG 8)
+    PARAMETER g.
+    RETURN LIST("PEG 4", "PEG 7", "PEG 8")[MAX(0, MIN(2, g))].
+}
+FUNCTION o2qGuidShow {                       // T1109: the GUID the page SHOWS: PEG 7 while SW 02 holds the PEG 4 / PEG 8 target task of a loaded burn (the selection itself stays: RESTART SW gives it back)
+    LOCAL g IS ROUND(o2Val["guid"]).
+    IF g <> 1 AND o2qLoaded() AND o2qGdLost() { RETURN 1. }
+    RETURN g.
+}
+FUNCTION o2qP4Fall {                         // T1122: TRUE when GUID is PEG 4, SW 02 ORBIT BURN holds the guidance and NO valid PEG 4 solution is held (o2qP4 empty or no solution:
+    IF NOT o2qPeg4() OR NOT o2qGdLost() { RETURN FALSE. }   // the loss before the load, or a GUID / target edit under it: o2qP4Sync is held, nothing builds it): EXEC flies PEG 7, never refuses
+    IF o2qP4:LENGTH = 0 { RETURN TRUE. }
+    RETURN o2qP4["nosol"].                   // a solution held from before the loss (the T1109 case) is flown as it stands
+}
+FUNCTION o2qP8Fall {                         // T1122: the same for PEG 8 (no shot held: o2qP8Sync is held under the loss)
+    IF NOT o2qPeg8() OR NOT o2qGdLost() { RETURN FALSE. }
+    IF o2qP8:LENGTH = 0 { RETURN TRUE. }
+    RETURN o2qP8["nosol"] OR o2qP8["nres"] = 0.
 }
 FUNCTION o2qAimPre {                         // before ignition: VGO from the live conic, the aim through the thrust line
     LOCAL pg IS o2qB["peg"].

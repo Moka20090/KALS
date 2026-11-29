@@ -100,16 +100,12 @@ IF NOT (DEFINED HD_CS) { GLOBAL HD_CS IS TRUE. }                // the HUD's mat
 IF NOT (DEFINED HD_CS_AP) { GLOBAL HD_CS_AP IS TRUE. }          // T680 S3: hdCsApply's writes in C# (HDAPPLY) when there
 GLOBAL hdCsAp IS FALSE.
 GLOBAL HD_CS_AP_ERR IS "".
-IF NOT (DEFINED HD_CS_CHECK) { GLOBAL HD_CS_CHECK IS FALSE. }   // kOS draws, C# shadows on the same reads (wins over HD_CS)
 GLOBAL HD_CS_ERR IS "".                     // why the C# math went off ("" = it did not)
-GLOBAL HD_CS_STATE IS "kOS".                // "C#", "CHECK" or "kOS (<why>)": for the host's readout
-GLOBAL HD_CS_WORST IS 0.                    // CHECK: the worst difference so far (0 = bit for bit), HD_CS_WKEY where
-GLOBAL HD_CS_WKEY IS "".
-GLOBAL HD_CS_NCHK IS 0.                     // CHECK: the updates compared
+GLOBAL HD_CS_STATE IS "kOS".                // "C#" or "kOS (<why>)": for the host's readout
 GLOBAL hdCsOn IS FALSE.                     // lib_hud's math in C# (hdCsSetup)
 // T680 S2 THE PAINTER for the HUD (coproc Paint.cs, ADDONS:KALS:PAINTREG / PAINTMODE / PAINTSTATE; lib_taemdisp's
 // TD_PAINT for the TAEM pages): the slot labels drawn by C# inside kOS's window, at one placeholder label (hdBox's last
-// child), the slots' 1 x 1 boxes hidden from kOS's layout. HD_PAINT: 0 OFF (the default until SAIL's CHECK + A/B proof:
+// child), the slots' 1 x 1 boxes hidden from kOS's layout. HD_PAINT: 0 OFF (the default until the test harness's CHECK + A/B proof:
 // kOS draws as before, nothing is created), 1 CHECK (kOS draws; C# compares every label's real rect with its own:
 // KSP.log "[KalsPaint] HUD: CHECK worst .. px"), 2 PAINT, 3 AB (PAINT and kOS in turn every 2 s, for the screenshot
 // diff). Any failure: kOS draws (HD_PAINT_STATE says why). hdgInit's slots come later: it registers the group again.
@@ -118,9 +114,9 @@ GLOBAL HD_PAINT_STATE IS "OFF".
 GLOBAL hdPaintReg IS FALSE.                 // the group "HUD" registered with the painter (HD_PAINT > 0 at hdInit)
 // T730 S1a THE HUD DRAWN BY C# (coproc/HudWin.cs, ADDONS:KALS:HWREG / HWMODE / HWDRAW / HWSYNC / HWSHOW / HWSTATE): C# keeps
 // the slot table and draws it itself in its own OnGUI pass; kOS's hdHud window is hidden while it does. HD_WIN: 0 OFF (the
-// default until SAIL's CHECK + A/B proof: kOS draws as before, nothing is created), 1 CHECK (kOS draws, the table is
+// default until the test harness's CHECK + A/B proof: kOS draws as before, nothing is created), 1 CHECK (kOS draws, the table is
 // compared with every real rect: KSP.log "[KalsHudWin] mode CHECK: worst .. px"), 2 WIN (C# draws), 3 AB (WIN and kOS in
-// turn every 2 s, for the screenshot diff). Needs the C# HUD math (HD_CS on, HD_CS_CHECK off): its op lists are what C#
+// turn every 2 s, for the screenshot diff). Needs the C# HUD math (HD_CS on): its op lists are what C#
 // takes (hdCsApply -> HWDRAW). Any failure: kOS draws (HD_WIN_STATE says why). Excludes the painter (HD_PAINT forced 0).
 IF NOT (DEFINED HD_WIN) { GLOBAL HD_WIN IS 0. }
 GLOBAL HD_WIN_STATE IS "OFF".
@@ -128,8 +124,6 @@ GLOBAL hdWinReg IS FALSE.                   // the window registered with C# (HD
 GLOBAL hdOrd IS LIST().                     // the slots in creation (= kOS's draw) order: LIST(label, flow index)
 GLOBAL hdPhs IS LIST().                     // the placeholders made so far: LIST(label, flow index); the last is live
 GLOBAL hdCsG IS FALSE.                      // lib_hudg's too (its hdgCsSetup)
-GLOBAL hdInOn IS FALSE.                     // CHECK: kOS's own hdRunway reads hdInPos (what the shadow got), not the game
-GLOBAL hdInPos IS LIST().
 
 // ---------------------------------------------------------------- state
 GLOBAL hdOK IS FALSE.
@@ -299,7 +293,9 @@ GLOBAL sHft IS 99999.                       // the displayed height, ft (high un
 GLOBAL sRad IS FALSE.                       // TRUE: the displayed height is the radar altimeter's
 GLOBAL sHdisp IS 99999.                     // the HUD's altitude (the tape, the readout), ft: by ALT MODE (hdAltPick). sHft stays
                                             //   the logic's height
-GLOBAL hdRadX IS 0.                         // px: the tape mode's R, its left edge (right of the GSI's column)
+GLOBAL hdRadX IS 0.                         // px: the tape mode's R, its left edge (right of the GSI's column), while the GSI is drawn
+GLOBAL hdRadN IS 0.                         // T1012: the same with no GSI drawn: right beside the altitude box's bar (HD_RAD_GAP_PX out)
+GLOBAL hdGsiOn IS FALSE.                    // T1012: the GSI is drawn (lib_hudg's hdgBody / Hud.cs GTick set it)
 // the crew's ALT MODE (lib_dap's button in OPS 6, lib_ascdisp's in OPS 1): "RDR" the radar's height below HD_RADALT_FT,
 // ASL above it; "RWY" the height above the runway; OPS 1 (hdAltAsc): "RDR" the radar's at every height, "BARO" ASL.
 // Kept when a library that sets it loads first (the GRTLS builds its buttons before the HUD loads)
@@ -580,6 +576,7 @@ FUNCTION hdHoist {
     IF hdLay:HASKEY("GSI_X") { SET hdRadX TO hdLay["GSI_X"]. }
     IF hdSpr:HASKEY("gsi") { SET hdRadX TO hdRadX + hdSpr["gsi"][6] - hdSpr["gsi"][2]. }
     SET hdRadX TO hdRadX + HD_RAD_GAP_PX.
+    SET hdRadN TO H_BOX_AX + hdSpr["box"][6] - hdSpr["box"][2] + HD_RAD_GAP_PX.   // T1012: the box's ink right of its anchor
     SET SP_SBSCALE TO hdSpr["sb_scale"].
     SET SP_SBDN TO hdSpr["sb_ptr_dn"].
     SET SP_SBUP TO hdSpr["sb_ptr_up"].
@@ -647,7 +644,7 @@ FUNCTION hdZeroBox {
     }
 }
 
-// T680 (the owner 11-09 17:3x: "Lag in ops6q. Fix that now"): kOS's IMGUI draws every SHOWN label every frame, a
+// T680 (design note 11-09 17:3x: "Lag in ops6q. Fix that now"): kOS's IMGUI draws every SHOWN label every frame, a
 // clear one as dearly as a drawn one, so a slot's label is shown only while it holds a sprite / text; its 1x1 box stays
 // shown and keeps its pixel of the flow, so no other slot moves.
 // an image slot: a 1x1 VLAYOUT holding a label whose :IMAGE is the sprite. The label has no padding: with kOS's
@@ -924,6 +921,7 @@ FUNCTION hdBuild {
     LOCAL ww IS ROUND(H_FR + HD_PAD) - hdWinX.
     LOCAL wh IS ROUND(H_FB + 60) - hdWinY.
     SET hdHud TO GUI(ww, wh).
+    IF SCR_S < 1 { IF ADDONS:HASSUFFIX("KALS") { IF ADDONS:KALS:HASSUFFIX("GUINATIVE") { LOCAL hdNat IS ADDONS:KALS:GUINATIVE(hdHud). } } }   // T1140: the HUD pixels are the screen pixels, the GUI scale leaves it alone
     SET hdHud:X TO hdWinX.
     SET hdHud:Y TO hdWinY.
     hdClearAllStates(hdHud:STYLE).
@@ -1251,7 +1249,7 @@ FUNCTION hdFindGear {
 }
 
 // the part bounds are costly to BUILD and cheap to READ: rebuilt every 2 s (which also catches the gear coming down)
-// T901: a part lost (a crash blows the main gear off, SAIL 094237) leaves its PartValue in hdGearMain and its BoundsValue in
+// T901: a part lost (a crash blows the main gear off, test run 094237) leaves its PartValue in hdGearMain and its BoundsValue in
 // hdBndMain, and kOS throws on bd:BOTTOMALT of a dead part (NullReference in PartValue.GetFacing: the landing program died).
 // Once per game time (every read of the bounds goes through here first) the ship's part count is compared with the count the
 // gear lists were found at; a change re-finds the gear on the live ship and drops the cached bounds, so a wreck reads like a
@@ -1763,7 +1761,7 @@ FUNCTION hdRunway {
     }
     // the whole group when it cannot show: every point lies within ~3.5 km of the threshold (the OGS aim point up to
     // 2.8 km out, the SLF's far end 3.2 km in); when that cluster's cone is outside the window: no work, hidden once
-    LOCAL dth IS (CHOOSE hdInPos[0] IF hdInOn ELSE hdThr:ALTITUDEPOSITION(hdElev)) - bEye.  // hdInPos (CHECK)
+    LOCAL dth IS hdThr:ALTITUDEPOSITION(hdElev) - bEye.
     LOCAL dthm IS dth:MAG.
     IF dthm > 7000 {
         IF VANG(bFwd, dth) > hdLadWin + ARCTAN(3500 / dthm) {
@@ -1772,12 +1770,12 @@ FUNCTION hdRunway {
         }
     }
     SET hdRwyVis TO TRUE.
-    LOCAL pL0 IS (CHOOSE hdInPos[1] IF hdInOn ELSE hdPts[0]:ALTITUDEPOSITION(hdElev)) - bEye.
-    LOCAL pR0 IS (CHOOSE hdInPos[2] IF hdInOn ELSE hdPts[1]:ALTITUDEPOSITION(hdElev)) - bEye.
-    LOCAL pL1 IS (CHOOSE hdInPos[3] IF hdInOn ELSE hdPts[2]:ALTITUDEPOSITION(hdElevFar)) - bEye.
-    LOCAL pR1 IS (CHOOSE hdInPos[4] IF hdInOn ELSE hdPts[3]:ALTITUDEPOSITION(hdElevFar)) - bEye.
-    LOCAL pAo IS (CHOOSE hdInPos[5] IF hdInOn ELSE hdPts[4]:ALTITUDEPOSITION(hdElev)) - bEye.
-    LOCAL pAi IS (CHOOSE hdInPos[6] IF hdInOn ELSE hdPts[5]:ALTITUDEPOSITION(hdElev)) - bEye.
+    LOCAL pL0 IS hdPts[0]:ALTITUDEPOSITION(hdElev) - bEye.
+    LOCAL pR0 IS hdPts[1]:ALTITUDEPOSITION(hdElev) - bEye.
+    LOCAL pL1 IS hdPts[2]:ALTITUDEPOSITION(hdElevFar) - bEye.
+    LOCAL pR1 IS hdPts[3]:ALTITUDEPOSITION(hdElevFar) - bEye.
+    LOCAL pAo IS hdPts[4]:ALTITUDEPOSITION(hdElev) - bEye.
+    LOCAL pAi IS hdPts[5]:ALTITUDEPOSITION(hdElev) - bEye.
     SET hdSeg TO 0.
     hdLine(pL0, pR0).                               // the threshold
     hdLine(pL0, pL1).                               // the left edge
@@ -1898,7 +1896,7 @@ FUNCTION hdScales {
         hdHideT(tAdig).
         // the altitude's letter (R the radar's, W the runway's) beside the altitude tick: aligned with the tick but
         // right of the GS error triangle, clear of it
-        IF hdAltTag <> "" { hdText(tArad, hdAltTag, hdRadX, H_VC). } ELSE { hdHideT(tArad). }
+        IF hdAltTag <> "" { hdText(tArad, hdAltTag, (CHOOSE hdRadX IF hdGsiOn ELSE hdRadN), H_VC). } ELSE { hdHideT(tArad). }
     } ELSE {
         hdHideT(tArad).
         SET hdTapeKK TO -99999.                     // the tapes redraw in full when they come back
@@ -1993,81 +1991,21 @@ FUNCTION hdRender {
     hdScales(tapes).
 }
 
-// HD_CS_CHECK: hdState on the values hdCsIn read (the C# shadow got the same), generated from
-// hdState
-FUNCTION hdStateK {
-    PARAMETER inp.
-    SET bSnap TO inp[0].
-    IF bSnap {
-        SET bEye TO inp[4].
-        SET bFwd TO inp[1].
-        SET bUp TO inp[2].
-        SET bRight TO inp[3].
-    }
-    SET bU TO inp[5].
-    LOCAL vsf IS inp[6].
-    SET bHasV TO vsf:MAG > 5.
-    IF bHasV { SET bVhat TO vsf:NORMALIZED. }
-    SET sKeas TO SQRT(2 * MAX(inp[7] * CONSTANT:ATMTOKPA * 1000, 0) / H_RHO0) * H_KT.
-    SET sKgs TO inp[8] * H_KT.
-    hdRunwayElev().
-    hdGearBounds().
-    // the main gear's height (its parts' bounds; in the flare the tail is the lowest point): above the threshold's
-    // elevation and, low down (below HD_RADALT_FT), its radar height
-    LOCAL hb IS 1E9.
-    FOR bd IN inp[10] { SET hb TO MIN(hb, bd). }
-    LOCAL hasl IS hb.                           // the gear above sea level: the HUD's altitude above the radar's range
-    SET hb TO hb - hdElev.
-    LOCAL hr IS hb.
-    IF hb < (HD_RADALT_FT + 1000) * H_FTM OR hdWow OR hdAltAsc {
-        SET hr TO 1E9.
-        FOR bd IN inp[11] { SET hr TO MIN(hr, bd). }
-    }
-    SET sRad TO hr < HD_RADALT_FT * H_FTM.
-    SET sHft TO (CHOOSE hr IF sRad ELSE hb) / H_FTM + HD_ALT_OFS_FT.
-    SET sHftT TO TIME:SECONDS.
-    hdAltPick(hr, hb, hasl, inp[9]).
-    // weight on wheels: the main gear within HD_WOW_M of the ground for HD_WOW_S; a bounce above HD_BOUNCE_M ends it
-    IF hr < HD_WOW_M {
-        IF hdWowT < 0 { SET hdWowT TO inp[9]. }
-        IF inp[9] - hdWowT >= HD_WOW_S { SET hdWow TO TRUE. }
-    } ELSE {
-        SET hdWowT TO -1.
-        IF hr > HD_BOUNCE_M {
-            SET hdWow TO FALSE.
-            SET hdWong TO FALSE.
-        }
-    }
-    IF hdWow AND NOT hdWong AND inp[12]:LENGTH > 0 {
-        LOCAL hn IS 1E9.
-        FOR bd IN inp[12] { SET hn TO MIN(hn, bd). }
-        IF hn < HD_WOW_M {
-            IF hdWongT < 0 { SET hdWongT TO inp[9]. }
-            IF inp[9] - hdWongT >= HD_WOW_S { SET hdWong TO TRUE. }
-        } ELSE {
-            SET hdWongT TO -1.
-        }
-    }
-}
-
 // ---------------------------------------------------------------- the math in the Holo HUD addon (C#)
 FUNCTION hdCsOff {                          // any failure: kOS draws from now on, for the flight
     PARAMETER why.
     IF hdWinReg { hdWinOff("the HUD math went to kOS: " + why). }     // T730: kOS's own update writes the widgets
-    IF HD_CS_CHECK AND hdCsOn { ADDONS:HOLO:HUDDRY(FALSE). }
     SET HD_CS_ERR TO why.
     SET HD_CS_STATE TO "kOS (" + why + ")".
     SET hdCsOn TO FALSE.
     SET hdCsG TO FALSE.
     SET HD_CS TO FALSE.
-    SET HD_CS_CHECK TO FALSE.
-    SET hdInOn TO FALSE.
 }
 
 FUNCTION hdCsSetup {                        // hdInit's end: the layout, sprite tables and slots to the addon
     SET hdCsOn TO FALSE.
     SET hdCsG TO FALSE.
-    IF NOT (HD_CS OR HD_CS_CHECK) {
+    IF NOT HD_CS {
         SET HD_CS_STATE TO "kOS (HD_CS off)".
         RETURN.
     }
@@ -2084,7 +2022,7 @@ FUNCTION hdCsSetup {                        // hdInit's end: the layout, sprite 
         RETURN.
     }
     SET hdCsOn TO TRUE.
-    SET HD_CS_STATE TO CHOOSE "CHECK" IF HD_CS_CHECK ELSE "C#".
+    SET HD_CS_STATE TO "C#".
     SET hdCsAp TO FALSE.                    // T680 S3: the widget writes in C# too (HDAPPLY)?
     IF HD_CS_AP AND ADDONS:HASSUFFIX("KALS") { IF ADDONS:KALS:AVAILABLE { SET hdCsAp TO ADDONS:KALS:HASSUFFIX("HDAPPLY"). } }
 }
@@ -2159,44 +2097,9 @@ FUNCTION hdCsApply {
     }
 }
 
-FUNCTION hdCsWorst {                        // CHECK: after kOS's own update, the shadow's worst difference
-    PARAMETER wd.
-    SET HD_CS_NCHK TO HD_CS_NCHK + 1.
-    IF wd > HD_CS_WORST {
-        SET HD_CS_WORST TO wd.
-        SET HD_CS_WKEY TO ADDONS:HOLO:HUDDIFFKEY.
-    }
-}
-
 // one update: hdState + hdFinalSwitch + hdRender, the math in C#
 FUNCTION hdCsUpdate {
     LOCAL inp IS hdCsIn().
-    IF HD_CS_CHECK {
-        // the shadow: C# on these reads (nothing written), then kOS's own update on the SAME reads, then the comparison
-        LOCAL rwy0 IS hdRwyIx.
-        LOCAL er IS ADDONS:HOLO:HUDDRY(TRUE).
-        IF er = "" { SET er TO ADDONS:HOLO:HUDSTATE(inp). }
-        LOCAL pos IS hdCsPos(inp[0]).
-        LOCAL rr IS "".
-        IF er = "" { SET rr TO ADDONS:HOLO:HUDRENDER(pos). }
-        SET hdInPos TO pos.
-        SET hdInOn TO TRUE.
-        hdStateK(inp).
-        hdFinalSwitch().
-        hdRender().
-        SET hdInOn TO FALSE.
-        IF er <> "" {
-            hdCsOff("HUDSTATE: " + er).
-            RETURN.
-        }
-        IF rr:ISTYPE("String") {
-            hdCsOff("HUDRENDER: " + rr).
-            RETURN.
-        }
-        LOCAL wd IS ADDONS:HOLO:HUDCMP.
-        IF hdRwyIx = rwy0 { hdCsWorst(wd). }      // (a runway switch in this update: the shadow drew the old runway)
-        RETURN.
-    }
     LOCAL er IS ADDONS:HOLO:HUDSTATE(inp).
     IF er <> "" {                           // nothing was written: kOS's own update
         hdCsOff("HUDSTATE: " + er).
@@ -2261,7 +2164,7 @@ FUNCTION hdPaintName {
     RETURN CHOOSE "OFF" IF m = 0 ELSE CHOOSE "CHECK" IF m = 1 ELSE CHOOSE "PAINT" IF m = 2 ELSE "AB".
 }
 
-// the mode switched live (SAIL's A/B and ms legs, a kOS line): 0 OFF .. 3 AB; only after a HD_PAINT > 0 hdInit
+// the mode switched live (the test harness's A/B and ms legs, a kOS line): 0 OFF .. 3 AB; only after a HD_PAINT > 0 hdInit
 FUNCTION hdPaintSet {
     PARAMETER m.
     IF NOT hdPaintReg { RETURN "not registered (HD_PAINT was 0 at hdInit, or it failed: " + HD_PAINT_STATE + ")". }
@@ -2290,7 +2193,7 @@ FUNCTION hdPaintPoll {                      // hdTick, every 2 s: C# failed (or 
 FUNCTION hdWinSetup {
     IF HD_WIN = 0 AND NOT hdWinReg { RETURN. }  // OFF: nothing created (HD_WIN_STATE kept: "OFF" or why it went off)
     LOCAL why IS "".
-    IF NOT hdCsOn OR HD_CS_CHECK { SET why TO "needs the C# HUD math (HD_CS on, HD_CS_CHECK off)". }
+    IF NOT hdCsOn { SET why TO "needs the C# HUD math (HD_CS on)". }
     ELSE IF NOT ADDONS:HASSUFFIX("KALS") { SET why TO "no KAL/S addon". }
     ELSE IF NOT ADDONS:KALS:AVAILABLE { SET why TO "the KAL/S addon is not available". }
     ELSE IF NOT ADDONS:KALS:HASSUFFIX("HWREG") { SET why TO "the KAL/S addon has no HUD window (an older DLL)". }
@@ -2308,7 +2211,7 @@ FUNCTION hdWinName {
     RETURN CHOOSE "OFF" IF m = 0 ELSE CHOOSE "CHECK" IF m = 1 ELSE CHOOSE "WIN" IF m = 2 ELSE "AB".
 }
 
-// the mode switched live (SAIL's A/B and ms legs, a kOS line): 0 OFF .. 3 AB; only after a HD_WIN > 0 hdInit
+// the mode switched live (the test harness's A/B and ms legs, a kOS line): 0 OFF .. 3 AB; only after a HD_WIN > 0 hdInit
 FUNCTION hdWinSet {
     PARAMETER m.
     IF NOT hdWinReg { RETURN "not registered (HD_WIN was 0 at hdInit, or it failed: " + HD_WIN_STATE + ")". }
@@ -2369,7 +2272,7 @@ FUNCTION hdResetTables {
     pAtick:CLEAR().
     pKnum:CLEAR().
     pAnum:CLEAR().
-    // T824 (the owner 11-12: "The lines on the tapes seem to be missing on the HUD"): the drawing flags are state of the
+    // T824 (design note 11-12: "The lines on the tapes seem to be missing on the HUD"): the drawing flags are state of the
     // WINDOW, and the window is new: a flag left TRUE by the last HUD (ops1q's ascent ends with the tapes up, hdBoxOn TRUE)
     // kept hdScales from ever placing the new window's index boxes (the bars beside the tapes, "placed once"), the same
     // for the boresight / the speedbrake scale (hdBoreOn / hdStaticOn). Back to the declared values, as at load.
@@ -2390,6 +2293,7 @@ FUNCTION hdResetTables {
 FUNCTION hdInit {
     IF hdOK { hdClose(). }                          // T687: a HUD still up is closed first (its window disposed)
     hdResetTables().
+    IF NOT SCR_OK { RETURN FALSE. }                 // T1126: no HUD set for the game's screen (lib_screen said so once): no HUD, not one drawn for another size
     LOCAL fl IS LIST().                             // the fonts loaded in the game: the HUD font among them?
     LIST FONTS IN fl.
     hdFindFont(fl).
@@ -2456,7 +2360,7 @@ FUNCTION hdTick {
     SET hdNextUpd TO MAX(hdNextUpd, now - 1 / HD_MAX_HZ) + 1 / HD_MAX_HZ.
     LOCAL t0 IS TIME:SECONDS.
     LOCAL o0 IS OPCODESLEFT.
-    IF hdCsOn AND (HD_CS OR HD_CS_CHECK) {          // the math in C#
+    IF hdCsOn AND HD_CS {                           // the math in C#
         hdCsUpdate().
     } ELSE {
         hdState().

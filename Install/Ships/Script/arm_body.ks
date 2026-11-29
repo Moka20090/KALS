@@ -77,10 +77,12 @@
 // held. CAPTURE or RELEASE released, a joint picked or STOP halts it with the joints locked; MAN AUG and AUTO wait for it.
 // EE CAM: pressed, it
 // snaps the flight camera to the end effector's view (kOS StockCamera 0.3.1's FREECAMERA, as the HUD's eye): the eye at the
-// LEE's docking node, looking along its boresight with its TOP up (lib_arm larCamPose). That is END EFF's view: the THC's H
-// moves the node into the picture, L right, I up, and GRAPPLE's RIGHT / UP are the fixture's place in it. The camera is
+// LEE's own camera place (T923: the model's cameraTransform, 0.08 m along the FORE and 0.16 m off the axis), looking along the
+// boresight, its TOP down (T1110, lib_arm larCamPose). That is END EFF's view: the THC's H moves the node into the picture, L left,
+// I down, and GRAPPLE's RIGHT / UP (the LEE's STAR / TOP, the negatives of the picture's since T1110) are the fixture's place, to within the camera's few cm of offset. The camera is
 // anchored to the LEE (the addon keeps the pose in the part's own space), so it rides the end effector as the arm moves.
-// Released, or STOP, gives the view back to the stock camera (the addon restores it and its FOV); the IVA view takes it back
+// T1127: the view's near clip plane is held at LAR_CAM_NEAR (0.03 m, ADDONS:KALS:EENEAR) while it is on: the stock 0.21 m clipped the
+// whole end effector (all of it is nearer). Released, or STOP, gives the view back to the stock camera (the addon restores it, its FOV and the near clip); the IVA view takes it back
 // too (the button released). Without the addon's FREECAMERA the button is refused. Should the script stop on an error with
 // the view on the LEE, SET ADDONS:CAMERA:FREECAMERA:ENABLED TO FALSE. at the terminal gives it back.
 // THE ORBITER'S ATTITUDE HOLD (INRTL on at the start, LVLH / FREE by button; the RCS holds it and the stick inputs do not go straight
@@ -1222,6 +1224,7 @@ ELSE {
     LOCAL tPrev IS TIME:SECONDS.
     // ---- the end effector camera (ARM-CAM): kOS StockCamera 0.3.1's FREECAMERA, anchored to the LEE
     LOCAL cam IS 0. LOCAL camOK IS FALSE. LOCAL camOn IS FALSE. LOCAL camSt IS "". LOCAL camStT IS 0.
+    LOCAL camFxU IS "". LOCAL camFxT IS -99.   // T1093: the UID of the fixture whose line was last logged ("" = none found), and the time of the last look
     IF ADDONS:HASSUFFIX("CAMERA") {
         IF ADDONS:CAMERA:HASSUFFIX("FREECAMERA") { SET cam TO ADDONS:CAMERA:FREECAMERA. SET camOK TO TRUE. }
     }
@@ -1233,20 +1236,35 @@ ELSE {
         SET cam:ANCHOR TO ee.                // first: SETPOSE's pose is then kept in the LEE's own space (lib_hud hdCamSnap's order)
         SET cam:ENABLED TO TRUE.
         cam:SETPOSE(cp[0], LOOKDIRUP(cp[1], cp[2])).
-        armPr("EE CAM ON: the eye at the LEE's node, along its boresight, its TOP up; the LEE's PORTFACING "
+        camNear(LAR_CAM_NEAR).               // T1127: the near clip down from the stock 0.21 m: the LEE's housing is nearer than that (after ENABLED: the addon's restore keeps what it read then)
+        armPr("EE CAM ON: the eye at the LEE's own camera (" + LAR_CAM_D + " m along its FORE, " + LAR_CAM_T + " m along its TOP), along its boresight, its -TOP up (end effector at the bottom); the LEE's PORTFACING "
             + ROUND(VANG(ee:PORTFACING:FOREVECTOR, fc:FOREVECTOR), 2) + " deg off its FACING (" + cam:STATUS + ")").
-        IF fxOk {                            // where the picture should show the fixture (the in-game check of the view)
-            LOCAL sp IS larCamSee(cp, fx:NODEPOSITION).
-            armPr("EE CAM: the fixture " + fx:TITLE + "'s node should show " + ROUND(sp:X, 3) + " m right, " + ROUND(sp:Y, 3)
-                + " m up, " + ROUND(sp:Z, 3) + " m ahead").
-        }
+        SET camFxU TO "-".                   // T1093: the fixture line once now, then again whenever the nearest fixture changes (camFxLog)
+        camFxLog().
         RETURN "".
+    }
+    FUNCTION camNear {                       // T1127: the EE CAM's near clip plane, m (0 = the stock one back); an older DLL without EENEAR keeps the stock one
+        PARAMETER m.
+        IF ADDONS:KALS:HASSUFFIX("EENEAR") { ADDONS:KALS:EENEAR(m). }
+    }
+    FUNCTION camFxLog {                      // T1093: where the picture should show the nearest fixture (the in-game check of the view). Logging only: it
+        LOCAL fc IS larEeFace(ee).           // looks for the fixture itself (GRAPPLE's page is dim, so grpFind / fxOk never run) and writes the line when
+        LOCAL cp IS larCamPose(ee:POSITION, fc:STARVECTOR, fc:TOPVECTOR, fc:FOREVECTOR).   // the nearest one is not the one last logged
+        LOCAL fl IS larFixtures(ee:POSITION + LAR_NODE_D * fc:FOREVECTOR).
+        LOCAL u IS CHOOSE fl[0]:UID IF fl:LENGTH > 0 ELSE "".
+        IF u = camFxU { RETURN. }
+        SET camFxU TO u.
+        IF fl:LENGTH = 0 { armPr("EE CAM: no fixture within " + LAR_GRP_SEEK + " m of the node"). RETURN. }
+        LOCAL sp IS larCamSee(cp, fl[0]:NODEPOSITION).
+        armPr("EE CAM: the fixture " + fl[0]:TITLE + "'s node should show " + ROUND(sp:X, 3) + " m right, " + ROUND(sp:Y, 3)
+            + " m up, " + ROUND(sp:Z, 3) + " m ahead").
     }
     FUNCTION camOff {                        // the view back to the stock camera (the addon restores it and its FOV)
         PARAMETER why.
         SET cam:ENABLED TO FALSE.
         SET camOn TO FALSE. SET bCam:PRESSED TO FALSE.
         IF ADDONS:KALS:HASSUFFIX("EECROSS") { ADDONS:KALS:EECROSS(0). }   // The cross goes with the view
+        camNear(0).                          // T1127: and so does the near clip
         SET camSt TO "EE CAM OFF (" + why + ")". SET camStT TO TIME:SECONDS.
         armPr(camSt + ": the stock camera back").
     }
@@ -2017,8 +2035,10 @@ ELSE {
         ELSE IF camOn AND NOT cam:ENABLED {
             SET camOn TO FALSE. SET bCam:PRESSED TO FALSE.
             IF ADDONS:KALS:HASSUFFIX("EECROSS") { ADDONS:KALS:EECROSS(0). }
+            camNear(0).
             SET camSt TO "EE CAM OFF: THE CAMERA ADDON LET GO (" + cam:STATUS + ")". SET camStT TO tn. armPr(camSt).
         }
+        IF camOn AND tn - camFxT > ARM_GRP_SEEK_T { SET camFxT TO tn. camFxLog(). }   // T1093: a fixture that appears (or goes) with the view on is logged
         IF ldhOn AND NOT ldhSent AND NOT auto { armRates(dZero, ARM_TAU). }     // T1018: no mode sent this pass: the loaded hold correction goes alone (it is also the drive heartbeat)
         IF sel >= 0 { SET augSt TO "". SET autoSt TO "". SET grpSt TO "". SET oprSt TO "". }   // a joint picked: SINGLE's status again
         IF gotoSt <> "" AND tn - gotoStT < 5 AND swN < 2 { SET st:TEXT TO gotoSt:TOUPPER. }       // T1018: a slew's word (a refusal, a stop) 5 s, ahead of the stale words below (a MAN AUG OFF word stayed until a joint was picked)

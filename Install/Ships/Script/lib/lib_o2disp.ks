@@ -42,7 +42,7 @@ GLOBAL O2_NEST_N IS 40.                      // sprites a box
 GLOBAL O2_X IS 60.                           // the window's place on the screen
 GLOBAL O2_WIN_H IS 620.                      // the window's height: title 22 + page row 24 + page 460 + grid 3 x 24 + the gaps + slack
 RUNONCEPATH("0:/lib/lib_screen.ks").         // SCR_H: the window's start place (T1014)
-GLOBAL O2_Y IS MAX(0, MIN(405, SCR_H - O2_WIN_H)).   // T1014: the top of ops1's OPS 1 TRAJ window (lib_ascdisp AD_Y = 405 on 4K), kept on the screen; was 20 (the top bar)
+GLOBAL O2_Y IS MAX(0, MIN(405, SCR_VH - O2_WIN_H)).   // T1014: the top of ops1's OPS 1 TRAJ window (lib_ascdisp AD_Y = 405 on 4K), kept on the screen; was 20 (the top bar)
 GLOBAL O2_GAP IS 10.                         // the clear gap between the page box and the grid (px)
 GLOBAL O2_STEP_X IS 574.                     // the STEP label's place on the page (px): its left edge, top and size
 GLOBAL O2_STEP_Y IS 430.

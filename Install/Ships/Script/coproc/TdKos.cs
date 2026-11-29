@@ -58,6 +58,7 @@ namespace KalsCoproc
                 if (failHook != null && failHook()) throw new Exception("test failure (VMSOCKFAIL)");
                 if (!ready) throw new Exception("TDSETUP not done");
                 env.Clear();
+                calc.RlReset();
                 calc.Draw(a, b, inp);
                 foreach (var v in calc.Ops) Finite(v, "an op");
                 foreach (var kv in env.Gw) Finite(kv.Value, kv.Key);
@@ -66,6 +67,7 @@ namespace KalsCoproc
                 // the widget writes are applied here, in the kOS code's order (kOS's tdCsApply loop cost ~50 opcodes a write,
                 // 5400 opcodes a draw in track up: the page redrew far below 10 Hz); the list handed back is empty
                 Apply(calc.Ops);
+                calc.RlFlush();
                 env.Commit();
                 ms += sw.Elapsed.TotalMilliseconds; msN++; N++;
                 return r;
@@ -91,6 +93,7 @@ namespace KalsCoproc
             add("TDGPC", new Suffix<ScalarValue>(() => ScalarValue.Create(1)));       // marks a DLL whose TDDRAW takes the 24th / 25th items (the windows whose GPC lives)
             add("TDN", new Suffix<ScalarValue>(() => ScalarValue.Create(h.N)));
             add("TDMS", new Suffix<StringValue>(() => new StringValue(h.Ms())));
+            add("TDRLMS", new Suffix<StringValue>(() => new StringValue((TdLine.Live ? "live " : "off ") + TdLine.N + " uploads, " + TdLine.Ms() + (TdLine.Error == "" ? "" : "; " + TdLine.Error))));
             return h;
         }
     }

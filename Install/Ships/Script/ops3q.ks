@@ -1,7 +1,7 @@
 // ============================================================================================================
 //  ops3q.ks  --  the entry program: flies entry, TAEM, approach and landing, and the rollout
 // ============================================================================================================
-//  Run it with RUNPATH("0:/ops3q.ks") after deorbit_plan.ks wrote the plan and shuttle_exec.ks flew the burn
+//  Run it with RUNPATH("0:/ops3q.ks") after deorbit_plan.ks wrote the plan and ops2q.ks (or shuttle_exec.ks) flew the burn
 //  (RUN_SHEET.md). It starts post-burn, coasting to the entry interface, and flies on to the wheel stop:
 //    Phase 0.2  the runway and the final target point (FTP) from the plan; with no plan, the OPS_SITE runway end
 //               nearest the ground track and the FTP law's aim
@@ -282,7 +282,7 @@ IF PFIX_ON { suLine(pfixLine()). }   // the pitch fix's switch on the console wh
 IF ELEV_MODS:LENGTH <> 4 {
     suLine("*** " + ELEV_MODS:LENGTH + " ELEVONS FOUND, 4 EXPECTED").
     suLine("*** Trim would be asymmetric and roll the orbiter").
-    suLine("*** Check the part titles against Elevon").
+    suLine("*** Check the part names / titles against Elevon: " + surfNamesTxt()).
     WAIT 3.
 }
 IF NOT FLAP_HAVE {
@@ -1198,6 +1198,7 @@ GLOBAL DUMP_RATE_FULL_M IS 1.0.         //   CG error (m) at/above which the val
 GLOBAL DUMP_RATE_MIN   IS 0.2.          //   floor: rate eases to this fraction of full as the CoM nears the target
 GLOBAL DUMP_RATE_MAX   IS 20.           // the valve's FULL rate (%), set by readDumpRate: the stock FTE-1 slider's maximum (ModuleResourceDrain drainRate 1-20); 0 = the PAW's own value
 GLOBAL cgDumpNativeRate IS 0.           // the valve's full rate, read from the PAW at entry start
+GLOBAL cgPhysSwitchT   IS -1000.        // game s of the PRE_ENTRY_PHYS_WARP switch (ops3q only; -1000 = none): the rate write waits 2 s of physics after it
 GLOBAL cgDumpRateSet   IS -1.           // last rate fraction written (skips redundant SETFIELDs)
 GLOBAL MONO_LOG_ON     IS TRUE.         // log per-entry monoprop usage to a CSV (to choose a pre-entry MP load)
 GLOBAL MONO_LOG_FILE   IS "mono_usage.csv". // one summary row appended per entry
@@ -1521,6 +1522,7 @@ WAIT UNTIL KUNIVERSE:TIMEWARP:ISSETTLED.
 IF PRE_ENTRY_PHYS_WARP > 0 AND ALTITUDE > ENTRY_ALT {
     SET KUNIVERSE:TIMEWARP:MODE TO "PHYSICS".
     SET WARP TO PRE_ENTRY_PHYS_WARP.
+    SET cgPhysSwitchT TO TIME:SECONDS.   // readDumpRate (dumpRateReady) waits for the unpack and 2 s of physics after this
 }
 // THE MONOPROP DUMP RUNS HERE, BEFORE THE INTERFACE: under the physics warp (1x if PRE_ENTRY_PHYS_WARP is 0), in
 // vacuum, at least WARP_MARGIN_M above ENTRY_ALT. The Phase 3 calls repeat the CG setup and find the monoprop at its target.
@@ -1761,11 +1763,27 @@ FUNCTION readDumpRate {
             IF md:HASFIELD(DUMP_RATE_FIELD) {
                 SET cgDumpNativeRate TO md:GETFIELD(DUMP_RATE_FIELD).
                 // the full rate is the slider's maximum, written to every valve here -- not whatever the save holds
-                IF DUMP_RATE_MAX > 0 { SET cgDumpNativeRate TO DUMP_RATE_MAX. SET cgDumpRateSet TO -1. setDumpRate(1). }
+                IF DUMP_RATE_MAX > 0 {
+                    SET cgDumpNativeRate TO DUMP_RATE_MAX. SET cgDumpRateSet TO -1.
+                    IF dumpRateReady() { setDumpRate(1). }
+                    ELSE { noteEvent("DUMP RATE WRITE DEFERRED: the vessel is not unpacked and in physics yet; the first dump writes it"). }
+                }
                 RETURN.
             }
         }
     }
+}
+// May the valve's drain rate be written now? The vessel unpacks as the pre-entry physics warp switches, and for that moment
+// the ModuleResourceDrain "drain rate" control is a read-only Label (kOS lists it settable; SETFIELD on it ends the
+// program: SAIL FAR run 20261128_004419). TRUE once SHIP:UNPACKED, not in rails warp, and 2 s of game time past the
+// physics-warp switch (cgPhysSwitchT; no switch = no wait); gives up after 10 s of game time (FALSE).
+FUNCTION dumpRateReady {
+    LOCAL t0 IS TIME:SECONDS.
+    UNTIL TIME:SECONDS - t0 > 10 {
+        IF SHIP:UNPACKED AND NOT (KUNIVERSE:TIMEWARP:MODE = "RAILS" AND WARP > 0) AND TIME:SECONDS - cgPhysSwitchT >= 2 { RETURN TRUE. }
+        WAIT 0.1.
+    }
+    RETURN FALSE.
 }
 // Set the valve's drain rate to frac (0..1) of its full rate, clamped to [DUMP_RATE_MIN, 1].
 FUNCTION setDumpRate {
@@ -1773,6 +1791,7 @@ FUNCTION setDumpRate {
     IF DUMP_RATE_FIELD = "" OR cgDumpNativeRate <= 0 { RETURN. }
     LOCAL f IS MAX(DUMP_RATE_MIN, MIN(1, frac)).
     IF ABS(f - cgDumpRateSet) < 0.03 { RETURN. }   // skip tiny changes
+    IF NOT SHIP:UNPACKED { RETURN. }                // a packed vessel's "drain rate" is a read-only Label: write it next tick
     SET cgDumpRateSet TO f.
     LOCAL val IS f * cgDumpNativeRate.
     FOR p IN SHIP:PARTS {

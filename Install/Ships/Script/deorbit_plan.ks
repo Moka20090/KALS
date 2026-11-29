@@ -7,8 +7,8 @@
 //  DEORBIT_PLAN. opens ops2q there (its SOLVE runs this file's planner); SET DP_SELECT TO FALSE. before it plans here
 //  with no page, from DP_SITE (the runway AUTO, FULL). The planner then chooses the runway, the aim point, the entry angle at
 //  the 80 km interface and the burn (time and dv; a pure retrograde burn, no maneuver node), and writes them
-//  to the plan file (planWrite, lib_plan.ks). Next run SHUTTLE_EXEC, which flies the burn from that file,
-//  then FAM_BUILD and OPS3Q for the entry. They are separate processes with no shared script state, so the entry
+//  to the plan file (planWrite, lib_plan.ks). Next, ops2q flies the burn from that file,
+//  then OPS3Q for the entry (it builds the family itself; FAM_BUILD is the manual backup). They are separate processes with no shared script state, so the entry
 //  reads the planner's choices (runway, aim point, entry angle) from the file.
 //  Reads hud/hud_runways.txt. Writes the plan file, logs/plan_<UT>_log.txt and logs/deorbit_solve.csv.
 //  The progress page and the log show each step. A burn solve takes from about 5 s to over a minute, depending on scene load.
@@ -1319,7 +1319,7 @@ FUNCTION dpRun {
 // ============================================================================
 //  EXECUTIVE  --  plan, write the file, hand off
 // ============================================================================
-//  Everything above is definitions; this is what runs. It does not execute the burn: it leaves a plan file, and SHUTTLE_EXEC
+//  Everything above is definitions; this is what runs. It does not execute the burn: it leaves a plan file, and ops2q
 //  flies it. It shows its progress on the page and in the log.
 GLOBAL DP_GEO_STEP IS 40.       // s between scan probes; ~130 km of geometry error per step is too fine to step over a bracket
 GLOBAL DP_TRACE_FILE IS "0:/logs/deorbit_solve.csv".

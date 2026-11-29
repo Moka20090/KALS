@@ -369,9 +369,9 @@ FUNCTION grdStart {
     SET grdCapQT0 TO -1.
     SET grdT TO TIME:SECONDS.
     SET grdN TO 0.
-    SET grdOms TO LIST().       // every gimbaled OMS engine (lib_vehicle gmbInit's titles), each limit written fresh
+    SET grdOms TO LIST().       // every gimbaled OMS engine (lib_vehicle gmbInit's match: the part NAME AJ10, else the title), each limit written fresh
     FOR eng IN SHIP:ENGINES {
-        IF eng:HASMODULE("ModuleGimbal") AND (eng:TITLE:CONTAINS("Manoeuvring") OR eng:TITLE:CONTAINS("Maneuvering")
+        IF eng:HASMODULE("ModuleGimbal") AND (eng:NAME:CONTAINS("AJ10") OR eng:TITLE:CONTAINS("Manoeuvring") OR eng:TITLE:CONTAINS("Maneuvering")
                                               OR eng:TITLE:CONTAINS("Viking")) {
             grdOms:ADD(LIST(eng, eng:GETMODULE("ModuleGimbal"), -1, -99)).
             SET eng:GIMBAL:LOCK TO FALSE.

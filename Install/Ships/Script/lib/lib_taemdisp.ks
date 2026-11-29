@@ -41,7 +41,7 @@ GLOBAL TD_HS_X IS 167.                      // HORIZ SIT right under VERT SIT (t
 // ~2383 at 4K) and inside the screen (the window is 736 wide).
 GLOBAL TD_VS_X0 IS 40.
 GLOBAL TD_VS_Y0 IS 420.
-GLOBAL TD_HS_X0 IS MIN(2440, SCR_W - 780).
+GLOBAL TD_HS_X0 IS MIN(2440, SCR_VW - 780).
 GLOBAL TD_HS_Y0 IS 420.
 GLOBAL TD_HAC_RMIN IS 10.                   // px: the smallest HAC circle sprite's radius (the sprites run hac_010 .. hac_116)
 GLOBAL TD_HAC_RMAX IS 116.
@@ -93,6 +93,12 @@ GLOBAL tdOrd IS LEXICON("V", LIST(), "H", LIST()).   // each page's slots in cre
 // (tdRate) is measured on each cycle's draw only (cyc TRUE): the redraws do not shorten its baseline. The flash
 // (tdFlash) steps at every draw, the redraws' too: 5 Hz.
 GLOBAL TD_DT_CS IS 0.1.
+// T1112: HORIZ SIT's whole nav-driven content redraws at that rate, not only the vehicle and the runway: with TD_HS_LIVE (the C# drawing
+// only) the HAC geometry (psha, dpsac, the circle's turn radius, the HDG bar's radius error: taemg_gtp's nav part on the vehicle now with
+// the cycle's rf / r2 / nep / ysgn) and the predictors' turn rate (a TD_RATE_TAU s filter of the heading change, all draws) follow the
+// vehicle at every redraw; the guidance's own outputs (the commands, the energy marks, the HAC's size and side) stay the cycle's.
+GLOBAL TD_HS_LIVE IS TRUE.
+GLOBAL TD_RATE_TAU IS 1.0.
 // THE FLASH CLOCK: a cycle's own draw falls anywhere between two redraws, and a flash stepped there would make one
 // half-period a cycle short. While the C# draws live (tdFlashClk: tdFast, TD_DT_CS > 0) the flash is the parity of the
 // TD_DT_CS grid's slot at the draw, and the hosts redraw on that grid (tdGridNx): one redraw a slot, and a cycle's draw
@@ -145,6 +151,11 @@ GLOBAL TD_RWS_L IS 8.
 GLOBAL TD_RW_N IS 16.                       // the strip slots
 GLOBAL TD_RW_STK IS 6.24.                   // px: the baked strip's outline sticks out half this at each end (RWY_LW)
 GLOBAL TD_RW_DEF IS 2513.                   // m: a runway length when none is known (what the pages baked)
+GLOBAL TD_CLD_L IS 5.11.                    // px: a centreline dash's length (gen_taem_sprites CLD_L) in the C# layer
+GLOBAL TD_CLD_W IS 3.12.                    // px: its thickness (the page stroke)
+// The C# draw renders the track-up runway strip and centreline as ONE anti-aliased image at the true angle (coproc/TdLine.cs,
+// the slot rl, the sprite rline = the field's size); FALSE (or the C# draw off, or its upload failing): the dash sprites below.
+IF NOT (DEFINED TD_RLINE) { GLOBAL TD_RLINE IS TRUE. }
 GLOBAL tdTuG IS LIST(0, 0, 1, 0, 0, 0, 1).  // this draw's turn: vehicle x, y (km), cos, sin of the track, the bug's page px x, y, px per km
 GLOBAL tdZoomLatch IS 1.                    // HORIZ SIT's zoom latch: the tightest level reached this run
 GLOBAL tdHdKey IS "".                       // the HAC dashes' centre and radius px when last placed ("" = place again)
@@ -445,7 +456,7 @@ FUNCTION tdAdoptBox {                     // a page box as tdWin's, at the end o
 FUNCTION tdWins {                          // the pair at the default places (stacked when the screen fits both)
     PARAMETER w, h, tv, th, bgv, bgh.
     IF tdAdopt(w, h, tv, th, bgv, bgh) { RETURN. }   // OPS 1's windows, kept up, taken over in place
-    LOCAL stk IS SCR_H >= TD_VS_Y + 2 * (h + 48 + 2 * TD_ROW_H).   // the two stacked fit (tdWin's: the page + 48 px
+    LOCAL stk IS SCR_VH >= TD_VS_Y + 2 * (h + 48 + 2 * TD_ROW_H).   // the two stacked fit (tdWin's: the page + 48 px
                                             //   + the rows, two each)
     LOCAL wv IS tdWin(tv, CHOOSE TD_VS_X IF stk ELSE TD_VS_X0, CHOOSE TD_VS_Y IF stk ELSE TD_VS_Y0, w, h, bgv, 2).
     SET tdGuiV TO wv[0]. SET tdBoxV TO wv[1]. SET tdRowV TO wv[2]. SET tdRowV2 TO wv[3]. SET tdTitV TO wv[4].
@@ -520,8 +531,9 @@ FUNCTION tdInit {
     SET tdCnt["H"] TO 1.
     SET tdNb TO LIST().
     LOCAL nbr IS tdNbNew().
-    FROM { LOCAL i IS 0. } UNTIL i >= TD_CLD_N STEP { SET i TO i + 1. } DO { SET tdSH["cl" + i] TO tdNestSlot(nst, i, nbr). }
-    FROM { LOCAL i IS 0. } UNTIL i >= TD_RW_N STEP { SET i TO i + 1. } DO { SET tdSH["rw" + i] TO tdNestSlot(nst, TD_CLD_N + i, nbr). }
+    SET tdSH["rl"] TO tdNestSlot(nst, 0, nbr).    // the C# runway layer, first: the dash boxes after it are trimmed when it draws
+    FROM { LOCAL i IS 0. } UNTIL i >= TD_CLD_N STEP { SET i TO i + 1. } DO { SET tdSH["cl" + i] TO tdNestSlot(nst, 1 + i, nbr). }
+    FROM { LOCAL i IS 0. } UNTIL i >= TD_RW_N STEP { SET i TO i + 1. } DO { SET tdSH["rw" + i] TO tdNestSlot(nst, 1 + TD_CLD_N + i, nbr). }
     // the draw order is the creation order, so the HAC dashes (below) and the orbiter bug with the predictor dots (the
     // LAST child, above everything) each sit in a nested box of their own, as the runway's
     LOCAL nsh IS tdNestNew().

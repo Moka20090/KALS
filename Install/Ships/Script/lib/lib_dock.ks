@@ -48,8 +48,8 @@ FUNCTION dkNow {
     RETURN TIME:SECONDS.
 }
 
-FUNCTION dkClampX { PARAMETER x. RETURN ROUND(MAX(0, MIN(SCR_W - DK_KEEP_W, x))). }
-FUNCTION dkClampY { PARAMETER y. RETURN ROUND(MAX(0, MIN(SCR_H - DK_KEEP_H, y))). }
+FUNCTION dkClampX { PARAMETER x. RETURN ROUND(MAX(0, MIN(SCR_VW - DK_KEEP_W, x))). }
+FUNCTION dkClampY { PARAMETER y. RETURN ROUND(MAX(0, MIN(SCR_VH - DK_KEEP_H, y))). }
 
 FUNCTION dkLoad {                           // the saved deck, or 0
     IF NOT EXISTS(DK_FILE) { RETURN 0. }

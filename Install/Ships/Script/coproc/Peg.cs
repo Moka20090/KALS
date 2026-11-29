@@ -1,6 +1,6 @@
 // The C#
 // coprocessor's PEG, a line-for-line port of lib/lib_ascent_peg.ks's asc_peg_cycle and its helpers (asc_coast, asc_abc,
-// asc_peg_tgt, asc_tal_vel), the nominal and TAL targets (the RTLS's SMODE 5 is not ported yet). kOS semantics kept: SIN /
+// asc_peg_tgt, asc_tal_vel), the nominal and TAL targets (the RTLS's SMODE 5 too: RtlsData, asc_rtls_vel / asc_rtls_correct). kOS semantics kept: SIN /
 // COS / ARCCOS in degrees, the vectors in ops1q's inertial frame, VCRS the plain cross product. Compiles with the .NET
 // Framework's csc (C# 5).
 using System;

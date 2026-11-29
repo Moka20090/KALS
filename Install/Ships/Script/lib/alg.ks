@@ -396,6 +396,8 @@ FUNCTION alg_speedbrake {                   // the A/L speedbrake command ag["ds
         SET ag["tdv_i"] TO 0.0.
         SET ag["tdv_e"] TO 0.0.
         SET ag["dsbc_ret"] TO AL_SB_REF.
+        SET ag["t_lo"] TO 1.0E6.
+        SET ag["ret_unsettled"] TO FALSE.
         SET ag["sbc_init"] TO TRUE.
     }
     IF NOT ag["wowlon"] {
@@ -411,13 +413,16 @@ FUNCTION alg_speedbrake {                   // the A/L speedbrake command ag["ds
         SET ag["delta_sbi"] TO ag["delta_sbi"] + del_int * AL_DT.
         SET ag["dsbc_al"] TO delta_sbe + ag["delta_sbi"] + AL_SB_REF.
         SET ag["delta_sbe"] TO delta_sbe.
+        SET ag["t_lo"] TO CHOOSE 0.0 IF ag["dsbc_al"] <= 0.0 ELSE ag["t_lo"] + AL_DT.     // MINE, al_sim RETRACT_SETTLE_S
     }
     LOCAL retract IS FALSE.
     IF h < AL_H_SBR_TABLE[0] AND ag["sb_mode"] = 1 {
         SET ag["dsbc_ogs"] TO ag["dsbc_al"].
         SET ag["hud_sb_retract"] TO TRUE.
         SET ag["dr_wt"] TO AL_A_DR_WT[i] + AL_B_DR_WT[i] * LN(ag["mass"]) + ag["dr_wt_hv"].
-        SET ag["dr_v_error"] TO AL_S_DR_VEL * ag["v_err_filt"].
+        SET ag["ret_unsettled"] TO AL_RETRACT_SETTLE_S > 0.0 AND ag["t_lo"] < AL_RETRACT_SETTLE_S.
+        // an unsettled loop: only the slow side of the unfiltered error (the filtered one carries the hand-over)
+        SET ag["dr_v_error"] TO CHOOSE AL_S_DR_VEL * MIN(0.0, ag["v_error"]) IF ag["ret_unsettled"] ELSE AL_S_DR_VEL * ag["v_err_filt"].
         SET ag["sb_lim"] TO AL_SB_MAX_RET.
         SET retract TO TRUE.
     }
@@ -435,7 +440,10 @@ FUNCTION alg_speedbrake {                   // the A/L speedbrake command ag["ds
         LOCAL dr_dh IS AL_S_DR_DH * d_h + AL_K_DR_DH.
         LOCAL dr_wind IS AL_S_DR_WIND * ag["v_wind_filt"].
         SET ag["dr_total"] TO (ag["dr_wt"] + ag["dr_v_error"] + dr_dh + dr_wind + ag["dr_ci_xo"] + ag["dr_srw"]).
-        IF AL_RETRACT_SB_TERM { SET ag["dr_total"] TO ag["dr_total"] + AL_S_DR_SB * (alg_sb_sense(ag["dsbc_ogs"], ag["mass"]) - AL_SB_REF). }
+        IF AL_RETRACT_SB_TERM {
+            LOCAL sbr IS CHOOSE alg_sb_knee(AL_SB_OGS_MEAN) IF ag["ret_unsettled"] ELSE alg_sb_sense(ag["dsbc_ogs"], ag["mass"]).
+            SET ag["dr_total"] TO ag["dr_total"] + AL_S_DR_SB * (sbr - AL_SB_REF).
+        }
         SET ag["d_h"] TO d_h.
         SET ag["dsbc_al"] TO alg_alimit(AL_S_SB_DR[i] * ag["dr_total"] + AL_K_SB_DR, 0.0, ag["sb_lim"]).
         SET ag["dsbc_ret"] TO ag["dsbc_al"].    // TDV's base

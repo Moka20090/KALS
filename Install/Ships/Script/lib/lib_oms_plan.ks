@@ -1,9 +1,9 @@
 // lib_oms_plan.ks -- the OMS plans' one writer and the ATO's OMS-2 from the actual orbit. One ATO button replaces the
 // AOA and ATO aborts; the decision to press to orbit or come back is a window after OMS-1. The run path: ops1q (an
-// engine fails, abort ATO, plans OMS-1) --> shuttle_exec (flies OMS-1, asks AOA / ATO, plans the OMS-2 on the orbit
-// OMS-1 left, unless OMS-1 is skipped) --> shuttle_exec again (flies OMS-2) --> fam_build --> ops3q (an AOA: the
+// engine fails, abort ATO, plans OMS-1) --> ops2q (flies OMS-1, asks AOA / ATO, plans the OMS-2 on the orbit
+// OMS-1 left, unless OMS-1 is skipped) --> ops2q again (flies OMS-2) --> ops3q (an AOA: the
 // pre-entry bank and the alpha ramp).
-// Loaded by ops1q.ks and shuttle_exec.ks; lib_aoa.ks writes the AOA's OMS-2 through omsPlanWrite (one
+// Loaded by ops1q.ks, ops2q.ks and shuttle_exec.ks; lib_aoa.ks writes the AOA's OMS-2 through omsPlanWrite (one
 // format). Needs lib_ascent_iload.ks (ASC_ATO_H, ASC_OMS_ISP). The plan file = lib_plan.ks's planRead format, version
 // 1, one "key value" per line; "tag" names the burn: "OMS-2" (the nominal), "ATO OMS-1", "ATO OMS-2", "AOA OMS-2".
 @LAZYGLOBAL OFF.

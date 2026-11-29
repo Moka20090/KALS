@@ -125,11 +125,20 @@ namespace KalsCoproc
         // the switch, the vehicle's place, the runway dashes
         bool TD_TRKUP;
         double TD_TU_BY, TD_TU_IN, TD_CLD_P, TD_CLD_N, TD_RWD_L, TD_RWS_L, TD_RW_N, TD_RW_STK, TD_RW_DEF;
+        bool TD_RLINE;                          // the runway layer as one C# image (lib_taemdisp; an older library lacks it: off)
+        double TD_CLD_L = 5.11, TD_CLD_W = 3.12;
+        byte[] rlBuf;                           // the layer's RGBA, rlW x rlH, drawn by TuRwy, uploaded after the widget writes (RlFlush)
+        int rlW, rlH;
+        string rlRel = "";
+        bool rlPending;
         double rwyLen;                          // the hook's [21]: ldRwy's length (m)
         double[] tuG = new double[7];           // tdTuG: vehicle x, y (km), cos, sin of the track, the bug's page x, y, px per km
         string TD_DIR, TD_GR_DIR, TD_GR_HS_BLUE;
         double TG_IPH_STURN, TG_IPH_ACQ, TG_RMINST, TG_PSSTRN, TG_STURN_DELTA, TG_DM_T_HAC_MEP, TG_DM_T_HAC_STRT, TG_RMOH,
             TG_XALI_X, TG_R1, TG_X_AIM, TG_H_HAC_NEP, TG_H_HAC_MEP, TG_TGGS, TG_P2TRNC1;
+        double TG_PSHA3, TG_PSHA_MAX, TG_PSHA_UNWRAP_MIN, TG_DR4;   // taemg_gtp's (HacNow)
+        double TD_RATE_TAU = 1.0;               // lib_taemdisp: the turn-rate filter's time constant (s)
+        bool TD_HS_LIVE = true;                 // lib_taemdisp: HORIZ SIT's HAC geometry + turn rate follow the vehicle at every redraw (off, or an older library: the cycle's)
         Lexicon tdGeo, tdSpr, tdGr, tdSV, tdSH, tdGS;
         ListValue tdAll, tdLogSl;
         Structure tdBoxV, tdBoxH;
@@ -189,11 +198,16 @@ namespace KalsCoproc
             TD_TRKUP = Tdm.B(E.Raw("TD_TRKUP")); TD_TU_BY = GD("TD_TU_BY"); TD_TU_IN = GD("TD_TU_IN"); TD_CLD_P = GD("TD_CLD_P");
             TD_CLD_N = GD("TD_CLD_N"); TD_RWD_L = GD("TD_RWD_L"); TD_RWS_L = GD("TD_RWS_L"); TD_RW_N = GD("TD_RW_N");
             TD_RW_STK = GD("TD_RW_STK"); TD_RW_DEF = GD("TD_RW_DEF");
+            TD_RLINE = false;
+            try { TD_RLINE = Tdm.B(E.Raw("TD_RLINE")); TD_CLD_L = GD("TD_CLD_L"); TD_CLD_W = GD("TD_CLD_W"); } catch (Exception) { TD_RLINE = false; }
             TD_DIR = GS("TD_DIR"); TD_GR_DIR = GS("TD_GR_DIR"); TD_GR_HS_BLUE = GS("TD_GR_HS_BLUE");
             TG_IPH_STURN = GD("TG_IPH_STURN"); TG_IPH_ACQ = GD("TG_IPH_ACQ"); TG_RMINST = GD("TG_RMINST"); TG_PSSTRN = GD("TG_PSSTRN");
             TG_STURN_DELTA = GD("TG_STURN_DELTA"); TG_DM_T_HAC_MEP = GD("TG_DM_T_HAC_MEP"); TG_DM_T_HAC_STRT = GD("TG_DM_T_HAC_STRT");
             TG_RMOH = GD("TG_RMOH"); TG_XALI_X = GD("TG_XALI_X"); TG_R1 = GD("TG_R1"); TG_X_AIM = GD("TG_X_AIM");
             TG_H_HAC_NEP = GD("TG_H_HAC_NEP"); TG_H_HAC_MEP = GD("TG_H_HAC_MEP"); TG_TGGS = GD("TG_TGGS"); TG_P2TRNC1 = GD("TG_P2TRNC1");
+            TG_PSHA3 = GD("TG_PSHA3"); TG_PSHA_MAX = GD("TG_PSHA_MAX"); TG_PSHA_UNWRAP_MIN = GD("TG_PSHA_UNWRAP_MIN"); TG_DR4 = GD("TG_DR4");
+            TD_HS_LIVE = false; TD_RATE_TAU = 1.0;
+            try { TD_RATE_TAU = GD("TD_RATE_TAU"); TD_HS_LIVE = Tdm.B(E.Raw("TD_HS_LIVE")); } catch (Exception) { TD_HS_LIVE = false; }
             tdGeo = Lx(E.Raw("tdGeo")); tdSpr = Lx(E.Raw("tdSpr")); tdGr = Lx(E.Raw("tdGr"));
             tdSV = Lx(E.Raw("tdSV")); tdSH = Lx(E.Raw("tdSH")); tdGS = Lx(E.Raw("tdGS"));
             tdAll = Ls(E.Raw("tdAll")); tdLogSl = Ls(E.Raw("tdLogSl"));
@@ -410,9 +424,18 @@ namespace KalsCoproc
 
         void SetPrev(Structure psd)
         {
+            var old = Lx(E.G("tdPrev"));
             var p = new Lexicon();
             p[new StringValue("psd")] = psd;
             p[new StringValue("t")] = Tdm.N(now);
+            if (Has(old, "rt"))                 // the 10 Hz turn rate's state (RateNow) carries over a cycle
+            {
+                p[new StringValue("rpsd")] = K(old, "rpsd"); p[new StringValue("rt")] = K(old, "rt"); p[new StringValue("rr")] = K(old, "rr");
+            }
+            else
+            {
+                p[new StringValue("rpsd")] = psd; p[new StringValue("rt")] = Tdm.N(now); p[new StringValue("rr")] = E.G("tdRate");
+            }
             E.S("tdPrev", p);
         }
 
@@ -562,6 +585,55 @@ namespace KalsCoproc
             if (lvB) MsgRow(SH, tg, msg);
             SweepW();
             if (cyc) SetPrev(K(st, "psd"));
+        }
+
+        // ---- the HAC geometry of the vehicle now: taemg_gtp's nav part (psha, dpsac, rturn, rcir) with the cycle's rf / r2 / ysgn / nep and
+        // psha_prev = the cycle's psha (what the next cycle would use; seed FALSE). Returns { psha, dpsac, rturn, rerrc = rcir - rturn }.
+        // The cycle's own draw, a library without TD_HS_LIVE, the straight-in's end game (iphase 3 inside TG_DR4) and a jump over 45 deg
+        // (the overhead's wrap) keep the cycle's values: only the guidance's commands (and its mode logic) stay at the cycle.
+        double[] HacNow(TdTg tg, Lexicon st, Lexicon g)
+        {
+            double rf = tg.N("rf"), r2 = tg.N("r2"), pg = KN(g, "psha");
+            var c = new[] { pg, KN(g, "dpsac"), RturnOf(pg, rf, r2), tg.N("rerrc") };
+            if (cyc || !TD_HS_LIVE) return c;
+            double iph = tg.N("iphase"), ysgn = tg.N("ysgn");
+            double x = KN(st, "x"), y = KN(st, "y"), xcir = XhacOf(tg.B("nep")) - x;
+            if (iph == 3 && xcir < TG_DR4) return c;
+            double p0 = tg.Has("psha_prev") ? tg.N("psha_prev") : pg;   // what the next cycle starts from
+            double ycir = ysgn * rf - y;
+            double rcir = Math.Sqrt(xcir * xcir + ycir * ycir);
+            double rturn = RturnOf(p0, rf, r2);
+            double rtan = rcir > rturn ? Math.Sqrt(rcir * rcir - rturn * rturn) : 0.0;
+            double pst = Norm180(Tdm.Atan2(ycir, xcir) - ysgn * Tdm.Atan2(rturn, rtan));
+            double dpsac = Norm180(pst - KN(st, "psd"));
+            double pshan = -pst * ysgn;
+            double signy = y >= 0 ? 1.0 : -1.0;
+            bool atTan = p0 > 0.0 && p0 <= TG_PSHA3;
+            bool wrapOk = p0 > TG_PSHA_UNWRAP_MIN;
+            if (((!atTan) && wrapOk && (pshan < -1.0 || ysgn != signy)) || (p0 > TG_PSHA_UNWRAP_MIN && pshan < p0 - 180.0)) pshan = pshan + 360.0;
+            double psha = Math.Max(0.0, Math.Min(TG_PSHA_MAX, pshan));
+            if (Math.Abs(psha - pg) > 45) return c;
+            double rt = RturnOf(psha, rf, r2);
+            return new[] { psha, dpsac, rt, rcir - rt };
+        }
+        // HORIZ SIT's predictors' turn rate (deg/s) at every draw: the heading change since the last draw over the time between,
+        // filtered with TD_RATE_TAU (the state in tdPrev: rpsd, rt, rr). A paused draw (no time) keeps the last rate. Not live: the cycle's.
+        double RateNow(Lexicon st)
+        {
+            double r0 = Tdm.D(E.G("tdRate"));
+            var p = Lx(E.G("tdPrev"));
+            if (!TD_HS_LIVE || !Has(p, "rt")) return r0;
+            double dt = now - KN(p, "rt");
+            if (dt < 0.02) return KN(p, "rr");
+            double psd = KN(st, "psd");
+            double inst = Norm180(psd - KN(p, "rpsd")) / dt;
+            double rr = KN(p, "rr");
+            double r = rr + (1.0 - Math.Exp(-dt / Math.Max(TD_RATE_TAU, 0.05))) * (inst - rr);
+            var n = new Lexicon();
+            n[new StringValue("psd")] = K(p, "psd"); n[new StringValue("t")] = K(p, "t");
+            n[new StringValue("rpsd")] = Tdm.N(psd); n[new StringValue("rt")] = Tdm.N(now); n[new StringValue("rr")] = Tdm.N(r);
+            E.S("tdPrev", n);
+            return r;
         }
 
         // ---- tdVsK (the GRTLS's wider VERT SIT 0)
@@ -721,8 +793,41 @@ namespace KalsCoproc
             double o = Tdm.Mod(Tdm.Round(Tdm.Mod(Tdm.Mod(ang, 180) + 180, 180) * TD_HACD_NO / 180), TD_HACD_NO);
             return fam + (o < 10 ? "0" : "") + Tdm.Num(o);
         }
+        // the runway layer as ONE image (TdLine): on when kOS has the slot rl and the sprite rline (the field's size) and TdLine
+        // has not failed; else TuRwy's dashes
+        bool RlOn(double[] f)
+        {
+            if (!TD_RLINE || !TdLine.Live || !Has(tdSH, "rl") || !Has(tdSpr, "rline")) return false;
+            var sp = Ls(K(tdSpr, "rline"));
+            return Tdm.D(sp[1]) == Math.Round(f[2]) && Tdm.D(sp[2]) == Math.Round(f[3]) && Tdm.D(sp[3]) == 0 && Tdm.D(sp[4]) == 0;
+        }
+        void RlDraw(double[] f, double rlen)
+        {
+            var sp = Ls(K(tdSpr, "rline"));
+            int W = (int)Tdm.D(sp[1]), H = (int)Tdm.D(sp[2]);
+            double ppk = tuG[6];
+            double hw = f[2] / (2 * ppk);                       // the page's half-width, km (ppk = field px / 2 hw)
+            double wid = Math.Max(0.045 * hw / 12.0, 0.045) * ppk;   // the strip's own width, px (gen_taem_bg horizsit)
+            var t0 = TuPg(0, 0);
+            double lx = t0[0] - f[0], ly = t0[1] - f[1], ux = -tuG[3], uy = -tuG[2], lpx = rlen / 1000 * ppk;
+            if (double.IsNaN(lx + ly + ux + uy + lpx + wid) || double.IsInfinity(lx + ly + ux + uy + lpx + wid)) throw new Exception("runway layer not finite");
+            if (rlBuf == null || rlBuf.Length != W * H * 4) rlBuf = new byte[W * H * 4];
+            TdLine.Render(rlBuf, W, H, lx, ly, ux, uy, lpx, TD_RW_STK / 2, wid, TD_CLD_L, TD_CLD_W, TD_CLD_P, TD_FIT_IN);
+            Put(SH("rl"), "rline", f[0], f[1]);
+            rlRel = Tdm.T(sp[0]); rlW = W; rlH = H; rlPending = true;
+        }
+        public void RlReset() { rlPending = false; }
+        // after the widget writes (a first IMAGE write makes kOS load the texture): the layer into kOS's texture, found afresh each
+        // time (a re-shown slot may have been given a reloaded one)
+        public void RlFlush()
+        {
+            if (!rlPending) return;
+            rlPending = false;
+            TdLine.Upload(rlRel, rlBuf, rlW, rlH);
+        }
         void TuRwy(double[] f, double rlen)
         {
+            if (RlOn(f)) { RlDraw(f, rlen); return; }
             double ppk = tuG[6];
             double ux = -tuG[3];
             double uy = -tuG[2];
@@ -782,7 +887,8 @@ namespace KalsCoproc
         {
             double x = KN(st, "x") / 1000;
             double y = KN(st, "y") / 1000;
-            double rkm = RturnOf(KN(g, "psha"), tg.N("rf"), tg.N("r2")) / 1000;
+            var hn = HacNow(tg, st, g);         // psha, dpsac, rturn, rerrc: the cycle's, or the vehicle's now at a redraw
+            double rkm = hn[2] / 1000;
             double hx = XhacOf(tg.B("nep")) / 1000;
             double hy = tg.N("ysgn") * tg.N("rf") / 1000;
             double zin = Geo("hs_zoom_in")[0];
@@ -830,9 +936,10 @@ namespace KalsCoproc
                 rate = 0;
                 var prev = Lx(E.G("tdPrev"));
                 if (Has(prev, "t") && now > KN(prev, "t")) rate = Norm180(psd - KN(prev, "psd")) / (now - KN(prev, "t"));
+                if (TD_HS_LIVE && Has(prev, "rt")) rate = RateNow(st);   // the cycle's draw continues the 10 Hz filter (no step at a cycle)
                 E.S("tdRate", Tdm.N(rate));
             }
-            else rate = Tdm.D(E.G("tdRate"));
+            else rate = RateNow(st);
             double vh = KN(st, "vh");
             int i = 1;
             double sx0 = KN(st, "x"), sy0 = KN(st, "y");
@@ -875,7 +982,7 @@ namespace KalsCoproc
             // The HAC geometry (the bar, its labels, the readout rows) stays under SW 02: only the commands blank (VERT SIT)
             if (iph == 1 && tg.N("t_to_hac") > 0)
             {
-                double rt = RturnOf(KN(g, "psha"), tg.N("rf"), tg.N("r2"));
+                double rt = hn[2];
                 // a redraw counts down from the cycle; at the estimate's own rate (lib_taemdisp the same)
                 double tth = Math.Max(0, TthNow(tg.N("t_to_hac")) - Math.Sqrt(Math.Pow(TG_P2TRNC1, 2) - 1) * rt / Math.Max(vh, 1));
                 if (tth <= TD_BAR_SHOW_S)
@@ -890,7 +997,7 @@ namespace KalsCoproc
             }
             else if (iph == 2)
             {
-                fb = 0.5 - 0.5 * side * Math.Max(-1, Math.Min(1, tg.N("rerrc") / (5000 * TD_FT)));
+                fb = 0.5 - 0.5 * side * Math.Max(-1, Math.Min(1, hn[3] / (5000 * TD_FT)));
                 Put(SH("bar"), "bartri", bar[0] + (bar[1] - bar[0]) * fb, bar[2]);
                 Text(SH("b0"), "5K", bar[0] - bar[4], bar[2], 1);
                 Text(SH("b2"), "5K", bar[1] + bar[4], bar[2], 0);
@@ -908,8 +1015,8 @@ namespace KalsCoproc
             Put(SH("gsi"), "gsi", gs[0], gs[2] + (gs[1] - gs[2]) * fg);
             var rd = Geo("hs_readout_px");
             string[] vals = { RwyName(), (side > 0 ? "R " : "L ") + (tg.B("strt") ? "STRT" : "OVHD"), tg.B("nep") ? "NEP" : "MEP",
-                Tdm.Num(Tdm.Round(KN(g, "psha"))), Tdm.Num(Tdm.Round(e[0] / TD_NM, 1)),
-                iph == 1 ? Tdm.Num(Tdm.Round(KN(g, "dpsac"))) : "" };
+                Tdm.Num(Tdm.Round(hn[0])), Tdm.Num(Tdm.Round(e[0] / TD_NM, 1)),
+                iph == 1 ? Tdm.Num(Tdm.Round(hn[1])) : "" };
             for (int j = 0; j < 6; j++) Text(SH("r" + j), vals[j], rd[1], rd[2 + j], 1);
             LogRows();
         }

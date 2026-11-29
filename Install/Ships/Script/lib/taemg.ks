@@ -44,6 +44,13 @@ FUNCTION taemg_midval {                     // the middle of three (kOS has no N
     RETURN MAX(MIN(a, b), MIN(MAX(a, b), c)).
 }
 
+// the FSSR qbar floor QBMNNZ at the reference weight, Pa; 0 = none (Mach >= TG_QBMN_M2) (taem_sim qbmn_of, T1078)
+FUNCTION taemg_qbmn {
+    PARAMETER mach.
+    IF mach >= TG_QBMN_M2 { RETURN 0. }
+    RETURN taemg_midval(TG_QBMN_WT1 + TG_QBMN_SL1 * (mach - TG_QBMN_M1), TG_QBMN_WT2, TG_QBMN_WT1).
+}
+
 FUNCTION taemg_bind_of {                    // -1 if x is below the band lo..hi, 1 above, 0 inside (lo, hi in any order)
     PARAMETER x, lo, hi.
     LOCAL blo IS MIN(lo, hi).
@@ -244,8 +251,9 @@ FUNCTION taemg_init {                       // builds the guidance state tg
         "emep", 0.0, "emax", 0.0,
         "emin", 0.0, "est", 0.0, "eowerror", 0.0, "deowerr", 0.0,
         "sturn_peak", -1e9, "had_sturn", FALSE,  // the S-turn's peak EOW error (the lead's bound), one flown
-        "emoh", 0.0, "ohalrt", FALSE,
-        "bind_en", 0, "bind_qb", 0, "bind_rate", 0, "bind_cmd", 0,
+        "stn_nzf", TG_STN_NZF_OFF,                // the S-turn brake's filtered nz_meas (taemg_stn_nz_flown)
+        "emoh", 0.0, "ohalrt", FALSE, "ohalrt_cue", FALSE,
+        "bind_en", 0, "bind_qb", 0, "bind_qmn", 0, "bind_rate", 0, "bind_cmd", 0,
         "nz_roll_clamped", 0,
         "alpha_lim_hi", TG_ALPHA_LIM_MAX,
         "en_xed", 0,
@@ -538,6 +546,22 @@ FUNCTION taemg_dm_act {                     // the downmode ladder: straight-in 
     SET tg["dm_rej"] TO rej:JOIN(" ").
 }
 
+// The OTT STRT CUE (what the crew sees). The FSSR: OHALRT = EOW < EMOH and PSHA > PSOHAL and RPRED > RMOH, every cycle,
+// no timer; EMOH = EMEP less the gap of the two ported lines (EMOH_C1 + EMOH_C2 DRPRED), a FIXED line under the
+// overhead's energy. ohalrt (the downmode ladder's input) starts on the probe's line (emoh = en_strt, the straight-in's
+// own energy), which falls away as the straight-in's range closes: 18 s into a TAL TAEM start it fell 10 km, below EOW,
+// and the cue cleared with the orbiter still 10 km low. T1068: the cue = ohalrt, HELD while EOW stays under the FSSR's
+// EMOH line (geometry gates unchanged); a press (strt) or the end of the acquisition phase ends it. The ladder (ohalrt)
+// is not touched: flight behaviour changes only in what the crew is shown.
+FUNCTION taemg_ohalrt_cue {
+    PARAMETER tg, g.
+    IF tg["ohalrt"] { RETURN TRUE. }
+    IF tg["ohalrt_cue"] AND NOT tg["strt"] {
+        RETURN tg["eow"] < tg["emep"] - (TG_EMOH_C1 + TG_EMOH_C2 * tg["drpred"]) AND tg["strt_avail"] AND g["psha"] > TG_PSOHAL AND g["rpred"] > TG_RMOH.
+    }
+    RETURN FALSE.
+}
+
 // ---------------------------------------------------------------- TGTRAN
 FUNCTION taemg_tran {
     PARAMETER tg, st, g.
@@ -546,6 +570,7 @@ FUNCTION taemg_tran {
     IF tg["iphase"] <> TG_IPH_ACQ {
         SET tg["mep"] TO FALSE.
         SET tg["ohalrt"] TO FALSE.
+        SET tg["ohalrt_cue"] TO FALSE.
         SET tg["dm_rej"] TO "".
         // ...and a press: taemg_crew_act's window is the same phase (dropped, never deferred); the S-turn branch
         // takes one there (an undo) or refuses it
@@ -607,6 +632,7 @@ FUNCTION taemg_tran {
             SET tg["below_emep_run"] TO 0.
         }
         SET tg["ohalrt"] TO (tg["eow"] < tg["emoh"] AND tg["strt_avail"] AND g["psha"] > TG_PSOHAL AND g["rpred"] > TG_RMOH).
+        SET tg["ohalrt_cue"] TO taemg_ohalrt_cue(tg, g).
         IF tg["ohalrt"] {
             SET tg["ohalrt_cyc"] TO tg["ohalrt_cyc"] + 1.
             SET tg["ohalrt_run"] TO tg["ohalrt_run"] + 1.
@@ -681,6 +707,13 @@ FUNCTION taemg_nzc {                        // the Nz command, through the energ
     SET nz_before TO nz.
     SET nz TO taemg_midval(nz, qb_nz - TG_NZ_QB_BAND, qb_nz + TG_NZ_QB_BAND).
     SET tg["bind_qb"] TO taemg_bind_of(nz_before, qb_nz - TG_NZ_QB_BAND, qb_nz + TG_NZ_QB_BAND).
+    // the FSSR qbar floor QBMNNZ (T1078; taem_sim QBMN_*): an upper Nz bound, subsonic / transonic, not in the S-turn
+    SET nz_before TO nz.
+    LOCAL qmn IS taemg_qbmn(st["mach"]).
+    IF qmn > 0 AND tg["iphase"] <> TG_IPH_STURN {
+        SET nz TO MIN(nz, TG_QBMN_G1 * (tg["qbarf"] - qmn) + TG_QBMN_G2 * tg["qbd"]).
+    }
+    SET tg["bind_qmn"] TO CHOOSE 1 IF nz < nz_before ELSE 0.
     SET nz_before TO nz.
     LOCAL za IS taemg_zoom_active(tg, st, nz).
     SET tg["zoom"] TO CHOOSE 1 IF za[0] ELSE 0.
@@ -783,15 +816,24 @@ FUNCTION taemg_phic {
     SET tg["phic_at"] TO taemg_midval(tg["phic"], -philimit, philimit).
     IF tg["iphase"] = TG_IPH_STURN AND TG_STN_NZ_SCHED {     // the S-turn as a brake: the bank that holds
         LOCAL vz IS st["costh"] + tg["nzc"] * COS(philimit).  //   the normal law's vertical lift at the scheduled load
-        LOCAL c IS MAX(MIN(vz / taemg_stn_nz(tg), 1.0), COS(TG_STN_PHI_MAX)).
-        SET tg["phic_at"] TO tg["ysturn"] * ARCCOS(c).
-    }
+        LOCAL c IS MAX(MIN(vz / taemg_stn_nz_flown(tg, vz), 1.0), COS(TG_STN_PHI_MAX)).  // the load it MAKES
+        SET tg["phic_at"] TO tg["ysturn"] * MAX(ARCCOS(c), philimit).  //   never shallower than the real S-turn's
+    } ELSE { SET tg["stn_nzf"] TO TG_STN_NZF_OFF. }
     RETURN tg["phic_at"].
 }
 
 FUNCTION taemg_stn_nz {                     // the S-turn's total load, g: 1 at EST, TG_STN_NZ_MAX at TG_STN_NZ_DE above
     PARAMETER tg.
     RETURN 1.0 + (TG_STN_NZ_MAX - 1.0) * taemg_midval((tg["eow"] - tg["est"]) / TG_STN_NZ_DE, 0.0, 1.0).
+}
+FUNCTION taemg_stn_nz_flown {               // the S-turn brake's bank load, g: taemg_stn_nz, no more than the load
+    PARAMETER tg, vz.                       //   the vehicle makes (nz_meas, TG_STN_NZM_K filter), never under vz
+    LOCAL nzs IS taemg_stn_nz(tg).
+    IF NOT tg:HASKEY("nz_meas") { RETURN nzs. }
+    LOCAL nzm IS tg["nz_meas"].
+    IF tg["stn_nzf"] <= TG_STN_NZF_OFF { SET tg["stn_nzf"] TO nzm. }
+    ELSE { SET tg["stn_nzf"] TO tg["stn_nzf"] + TG_STN_NZM_K * (nzm - tg["stn_nzf"]). }
+    RETURN MAX(MIN(nzs, MAX(tg["stn_nzf"], vz)), 1e-3).
 }
 
 FUNCTION taemg_bank_to_ship {               // G4.9's sign: + = a RIGHT turn, toward +y

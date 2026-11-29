@@ -2,11 +2,11 @@
 //  lib_aoa.ks  --  THE ABORT ONCE AROUND (AOA): PRESS TO ORBIT OR COME BACK, AND THE AOA'S OMS-2
 // ============================================================================================================
 //  One ATO abort button; the choice to press to orbit or come back is a window, in the displays' look, after OMS-1.
-//  The run path: ops1q (an engine fails, abort ATO, plans OMS-1) -> shuttle_exec (flies OMS-1, asks AOA / ATO, plans
-//  the AOA's OMS-2; ops1q plans it when OMS-1 is skipped) -> shuttle_exec again (flies OMS-2) -> fam_build -> ops3q,
+//  The run path: ops1q (an engine fails, abort ATO, plans OMS-1) -> ops2q (flies OMS-1, asks AOA / ATO, plans
+//  the AOA's OMS-2; ops1q plans it when OMS-1 is skipped) -> ops2q again (flies OMS-2) -> ops3q (it builds the family itself),
 //  which knows it flies an AOA: the pre-entry bank AOA_PRE_BANK (the plan inside 90 % of its crossrange) and, when
 //  the plan needs it, the alpha ramp. The interface angle is shallower than the planner's nominal (AOA_FAC).
-//  THE CALLS: shuttle_exec after flying a plan tagged "ATO OMS-1", and ops1q when OMS-1 is skipped:
+//  THE CALLS: ops2q after flying a plan tagged "ATO OMS-1" (shuttle_exec on its stand-alone path), and ops1q when OMS-1 is skipped:
 //    aoaAsk(info) -> "ATO" (PRESS TO ORBIT) | "AOA" (COME BACK): the window in lib_guistyle's look, blocking until
 //        CONFIRM. info = LEXICON("dv_ato", the ATO's OMS-2 m/s, "dv_keep", the deorbit's reserve m/s, "dv_oms", the OMS
 //        on board m/s; optional: "dv_onorb" the on-orbit allowance, "dv_emerg" the emergency margin in dv_keep m/s:

@@ -23,6 +23,8 @@ namespace KalsCoproc
             AddSuffix("PAINTERR", new Suffix<StringValue>(() => new StringValue(Painter.Error)));
             // The EE CAM cross on (1) / off (0): EeCross.cs draws it while On
             AddSuffix("EECROSS", new OneArgsSuffix<ScalarValue, ScalarValue>(v => { EeCross.On = v.GetIntValue() != 0; return ScalarValue.Create(0); }));
+            // T1127: the EE CAM's near clip plane, m, held while the view is on (EeCross.cs, EeNear); 0 = the stock one back. Returns what is asked now
+            AddSuffix("EENEAR", new OneArgsSuffix<ScalarValue, ScalarValue>(v => ScalarValue.Create((double)EeNear.Ask(v.GetDoubleValue()))));
         }
 
         static StringValue Str(string s) { return new StringValue(s ?? ""); }

@@ -1,4 +1,4 @@
-HOLO HUD 1.0.0 - INSTALL
+HOLO HUD 1.0.1 - INSTALL
 ========================
 
 Holo HUD is a head-up display for any aircraft in KSP, drawn by a kOS script.
@@ -61,7 +61,7 @@ IF SOMETHING GOES WRONG
   - Anything else: send the error text, your screen size and your KSP.log with the report.
 
 
-NOT IN 1.0.0
+NOT IN 1.0.1
   No runway outline or guidance symbols. The HUD text is Arial.
 
 

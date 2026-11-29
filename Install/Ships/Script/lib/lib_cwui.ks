@@ -29,8 +29,8 @@ RUNONCEPATH("0:/lib/lib_screen.ks").           // SCR_W / SCR_H: the default pla
 GLOBAL CWUI_W IS 352.                        // px wide
 GLOBAL CWUI_FX IS 0.775.                     // The default place as a fraction of the screen (the project owner's pick, 11-08 11:21) ...
 GLOBAL CWUI_FY IS 0.14.                      // ... 77.5 % across, 14 % down (a 3840 x 2160 screen: x 2976, y 302)
-GLOBAL CWUI_X IS ROUND(CWUI_FX * SCR_W).     // px: the default place (the saved move overrides it)
-GLOBAL CWUI_Y IS ROUND(CWUI_FY * SCR_H).
+GLOBAL CWUI_X IS ROUND(CWUI_FX * SCR_VW).     // px: the default place (the saved move overrides it)
+GLOBAL CWUI_Y IS ROUND(CWUI_FY * SCR_VH).
 GLOBAL CWUI_POS_FILE IS "0:/cw_pos.json".    // where a move by the player is kept for the next program
 GLOBAL CWUI_MOVE_S IS 2.                     // s a moved window must stand still before it is saved
 GLOBAL CWUI_LAMP_H IS 22.                    // px: a lamp is one line (about half the height of draft 3)
@@ -123,7 +123,7 @@ FUNCTION cwuiLoadPos {
     LOCAL pj IS READJSON(CWUI_POS_FILE).
     IF NOT (pj:HASKEY("x") AND pj:HASKEY("y")) { RETURN. }
     LOCAL px IS pj["x"]. LOCAL py IS pj["y"].
-    IF px < 0 OR py < 0 OR px > SCR_W - 100 OR py > SCR_H - 100 { RETURN. }
+    IF px < 0 OR py < 0 OR px > SCR_VW - 100 OR py > SCR_VH - 100 { RETURN. }
     SET CWUI_X TO px. SET CWUI_Y TO py.
 }
 // the player's drag: the window's place differs from the last one seen -> wait CWUI_MOVE_S still, then save it

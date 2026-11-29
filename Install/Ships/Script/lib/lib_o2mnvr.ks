@@ -99,7 +99,7 @@ FUNCTION o2qMnvrIn {
     FOR m IN o2qMsgs { mt:ADD(m[0]). mc:ADD(m[1]). }
     RETURN LEXICON("ld", ld, "ro", ro, "post", post, "sh", sh, "p4", p4, "p8", p8, "met", MISSIONTIME, "now", TIME:SECONDS,
         "tigMet", o2Val["tig"], "tig", CHOOSE o2qUtOf(o2Val["tig"]) IF sh ELSE 0, "dv", d, "tot", tot,
-        "omsSel", o2Val["oms"], "guidSel", o2Val["guid"], "omsOn", NOT ro AND (o2qOut[0] = "" OR o2qOut[1] = ""),
+        "omsSel", o2Val["oms"], "guidSel", o2Val["guid"], "guidShow", o2qGuidShow(), "omsOn", NOT ro AND (o2qOut[0] = "" OR o2qOut[1] = ""),
         "omsDim", o2qOmsDim(), "gdim", gdim, "gwhy", gwhy, "burnTxt", burnTxt, "srcNames", srcNames, "massT", SHIP:MASS, "typ", typ,
         "p8Ok", p8Ok, "p8Aimt", p8Aimt, "p8Miss", p8Miss, "tvr", o2Val["tvr"], "dapOn", o2qDapOn, "attErr", attErr,
         "c1", o2Val["c1"], "c2", o2Val["c2"], "ht", o2Val["ht"], "tht", o2Val["tht"], "p4NoSol", p4NoSol,

@@ -1,4 +1,4 @@
-# Holo HUD 1.0.0
+# Holo HUD 1.0.1
 
 A head-up display for any aircraft in Kerbal Space Program, drawn in the flight view by a kOS script.
 It shows the boresight, the velocity vector, the horizon and pitch ladder, the airspeed (KEAS) and

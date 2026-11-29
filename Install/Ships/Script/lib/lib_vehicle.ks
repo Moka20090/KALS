@@ -229,16 +229,34 @@ FUNCTION fdSample {
     SET FD_PV TO vv. SET FD_PR TO rv. SET FD_PB TO bp. SET FD_PT TO now.
 }
 
-// Find the body flap and the elevons (ModuleControlSurface, or FAR's FARControllableSurface: SURF_MN, on parts titled Body Flap / Elevon): sets FLAP_MOD, ELEV_MOD, ELEV_MODS.
+// A part is the body flap / an elevon by its INTERNAL part name (benjee10.shuttle.bodyFlap / .elevon1 / .elevon2: the same on every
+// computer and in every game language) or by its title (the localized display text: it is "Elevon" only in English, so a title
+// alone found 0 elevons on a game in another language / region, T1200). ttl = the part's TITLE, nm = its NAME.
+FUNCTION surfIsElev { PARAMETER ttl, nm. RETURN nm:TOLOWER:CONTAINS("elevon") OR ttl:TOLOWER:CONTAINS("elevon"). }
+FUNCTION surfIsFlap { PARAMETER ttl, nm. RETURN nm:TOLOWER:CONTAINS("bodyflap") OR ttl:TOLOWER:CONTAINS("body flap"). }
+
+// The names of the ship's control-surface parts (SURF_MN), for the "ELEVONS FOUND" warning: a craft that is not the stock-named
+// orbiter shows here what the part names are.
+FUNCTION surfNamesTxt {
+    LOCAL s IS "".
+    LOCAL n IS 0.
+    FOR m IN SHIP:MODULESNAMED(SURF_MN) {
+        IF n < 8 { SET s TO s + (CHOOSE "" IF n = 0 ELSE ", ") + m:PART:NAME. }
+        SET n TO n + 1.
+    }
+    RETURN CHOOSE "none (no " + SURF_MN + " on the ship)" IF n = 0 ELSE (n + " control surfaces: " + s).
+}
+
+// Find the body flap and the elevons (ModuleControlSurface, or FAR's FARControllableSurface: SURF_MN, on parts named / titled Body Flap / Elevon): sets FLAP_MOD, ELEV_MOD, ELEV_MODS.
 FUNCTION surfInit {
     surfListMark("veh").
     FOR p IN SHIP:PARTS {
         IF p:HASMODULE(SURF_MN) {
-            IF p:TITLE:CONTAINS("Body Flap") AND NOT FLAP_HAVE {
+            IF surfIsFlap(p:TITLE, p:NAME) AND NOT FLAP_HAVE {
                 SET FLAP_MOD TO modReg(p:GETMODULE(SURF_MN)).
                 SET FLAP_HAVE TO TRUE.
             }
-            IF p:TITLE:CONTAINS("Elevon") {
+            IF surfIsElev(p:TITLE, p:NAME) {
                 ELEV_MODS:ADD(modReg(p:GETMODULE(SURF_MN))).
                 IF NOT ELEV_HAVE {
                     SET ELEV_MOD TO modReg(p:GETMODULE(SURF_MN)).
@@ -258,11 +276,15 @@ FUNCTION vehRefind {
     surfInit().
 }
 
-// Find the OMS engine with a gimbal (title contains Manoeuvring, Maneuvering or Viking): sets GMB_ENG and GMB_HAVE.
+// Find the OMS engine with a gimbal: sets GMB_ENG and GMB_HAVE. The match is the engine's INTERNAL part name (contains AJ10:
+// benjee10.AJ10.v2, the same on every computer and in every game language) OR its title (the localized display text: contains
+// Manoeuvring, Maneuvering or Viking only in English, T1204; the same locale weakness T1200 fixed for the elevons). The same
+// match is in lib_dap dapInit, lib_grdap, lib_ascent_css ascCssOms, ops6q (HO_ENG, talOmsOff), lib_arm larOmsEng, ops2q o2qOmsFind,
+// lib_omsout omsOutIsOms: those programs load different libraries, so each carries the condition itself, not a shared function.
 FUNCTION gmbInit {
     FOR eng IN SHIP:ENGINES {
         IF NOT GMB_HAVE AND eng:HASMODULE("ModuleGimbal") {
-            IF eng:TITLE:CONTAINS("Manoeuvring") OR eng:TITLE:CONTAINS("Maneuvering")
+            IF eng:NAME:CONTAINS("AJ10") OR eng:TITLE:CONTAINS("Manoeuvring") OR eng:TITLE:CONTAINS("Maneuvering")
                OR eng:TITLE:CONTAINS("Viking") {
                 SET GMB_ENG TO eng.
                 SET GMB_HAVE TO TRUE.

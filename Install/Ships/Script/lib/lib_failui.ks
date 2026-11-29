@@ -39,7 +39,7 @@ GLOBAL FUI_W IS 330.                         // px wide
 GLOBAL FUI_KW IS 70.                         // a key cap, px
 GLOBAL FUI_KH IS 50.
 GLOBAL FUI_ROW_H IS 17.                      // a screen line
-GLOBAL FUI_FS IS 12.                         // screen font size
+GLOBAL FUI_FS IS uiPt(12).                         // screen font size
 GLOBAL FUI_ROWS_SHOWN IS 6.                  // the rows screen's lines
 GLOBAL FUI_ACT_SHOWN IS 4.                   // the ACTIVE screen's entry lines (+ the fix line)
 GLOBAL FUI_CYAN IS "#27a9d1".                // the CRT text

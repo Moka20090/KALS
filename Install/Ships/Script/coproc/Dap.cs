@@ -1054,7 +1054,8 @@ namespace KalsCoproc
                 double pturn = -57.2958 * 9.81 / vm * clampV(Tan(clampV(phi, 89)), 1.73) * Sin(th);
                 pe = pc * Cos(aoa) - (pk - pturn);
                 double gda = LOOP_R / tabLook(LD_TAB, mach) / qkc * Min(1, DAP_WARP_KT_R / (LOOP_R * DT));   // the warp cap
-                if (mach > 1.25 && mach < 3.55)
+                // the trim: CSS above M1.25 only; AUTO down to the main-gear contact (lib_dap.ks, T1086)
+                if (mach < 3.55 && (mach > 1.25 || !dCssR))
                 {
                     dTrimA = clampV(dTrimA + GTRA * gda * pe * DT, 3);
                 }

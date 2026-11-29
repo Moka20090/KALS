@@ -917,6 +917,67 @@ FUNCTION ldDumpStart {                      // the valves on (Part mode, LD_DUMP
 
 FUNCTION ldPitchNow { RETURN 90 - VANG(SHIP:FACING:FOREVECTOR, SHIP:UP:VECTOR). }
 
+// T1087: the lateral balance at the A/L start, to the .txt log only (logging: it commands nothing). The question: does the
+// held aileron trim (lib_dap dTrimA, integrated at Mach 1.25-3.55 and held below) come from a lateral CG offset? Body axes
+// (SHIP:FACING), + lat = RIGHT. Line 1: the CoM against the root part, the propellant's lateral moment and the CoM shift it
+// makes; the propellant by side (ahead of / behind the CoM x left / right of the axis; OMS = LiquidFuel + Oxidizer behind,
+// RCS = MonoPropellant); line 3: the held trims and beta; then one line per propellant part (its fore / lat from the CoM
+// and its amounts). Cheap on purpose (T1087b, MANAGER 2026-11-21 follow-up): the one pass over the parts reads a part's
+// position only when it holds propellant (the orbiter: 35 parts, 3 with propellant), and the lines go out in ONE LOG call.
+// (The parts' mass-weighted CoM against kOS's origin is in ldGearGeom's log.)
+FUNCTION ldAlStartSay {
+    IF NOT SOCK_LOG { RETURN. }
+    IF NOT ldLive() { RETURN. }
+    LOCAL asSt IS SHIP:FACING:STARVECTOR.
+    LOCAL asFw IS SHIP:FACING:FOREVECTOR.
+    LOCAL asRp IS SHIP:ROOTPART:POSITION.
+    LOCAL asGrp IS LEXICON().
+    LOCAL asPm IS 0.                        // the propellant's mass, kg
+    LOCAL asPl IS 0.                        // its lateral moment, kg m (+ = right)
+    LOCAL asRows IS "".
+    FOR p IN SHIP:PARTS {
+        LOCAL asTx IS "".
+        LOCAL asPf IS 0.
+        LOCAL asPy IS 0.
+        FOR rs IN p:RESOURCES {
+            IF rs:CAPACITY > 0 AND (rs:NAME = "LiquidFuel" OR rs:NAME = "Oxidizer" OR rs:NAME = "MonoPropellant") {
+                IF asTx = "" {
+                    SET asPf TO VDOT(p:POSITION, asFw).
+                    SET asPy TO VDOT(p:POSITION, asSt).
+                }
+                LOCAL asKg IS rs:AMOUNT * rs:DENSITY * 1000.
+                SET asPm TO asPm + asKg.
+                SET asPl TO asPl + asKg * asPy.
+                LOCAL asK IS (CHOOSE "fwd" IF asPf > 0 ELSE "aft") + (CHOOSE "C" IF ABS(asPy) < 0.05 ELSE (CHOOSE "R" IF asPy > 0 ELSE "L")).
+                IF NOT asGrp:HASKEY(asK) { SET asGrp[asK] TO LEXICON(). }
+                IF NOT asGrp[asK]:HASKEY(rs:NAME) { SET asGrp[asK][rs:NAME] TO 0. }
+                SET asGrp[asK][rs:NAME] TO asGrp[asK][rs:NAME] + rs:AMOUNT.
+                SET asTx TO asTx + " " + rs:NAME + " " + ROUND(rs:AMOUNT, 1) + "/" + ROUND(rs:CAPACITY).
+            }
+        }
+        IF asTx <> "" {
+            SET asRows TO asRows + CHAR(10) + "  tank " + p:NAME + ": fore " + ROUND(asPf, 2) + ", lat " + ROUND(asPy, 2) + " m:" + asTx.
+        }
+    }
+    LOCAL asG IS "".
+    FOR asKy IN asGrp:KEYS {
+        SET asG TO asG + " " + asKy + " [".
+        FOR asRn IN asGrp[asKy]:KEYS { SET asG TO asG + " " + asRn + " " + ROUND(asGrp[asKy][asRn], 1). }
+        SET asG TO asG + " ]".
+    }
+    LOCAL asVs IS SHIP:VELOCITY:SURFACE.
+    LOCAL asBeta IS 0.
+    IF asVs:MAG > 1 { SET asBeta TO ARCSIN(MAX(-1, MIN(1, VDOT(asVs:NORMALIZED, asSt)))). }
+    ldSay("A/L START BALANCE (body axes, m, + lat = right): the CoM " + ROUND(0 - VDOT(asRp, asSt), 3) + " right / "
+          + ROUND(0 - VDOT(asRp, asFw), 2) + " fore of the root part; the propellant " + ROUND(asPm) + " kg, lateral moment "
+          + ROUND(asPl, 1) + " kg m = a CoM shift of " + ROUND(asPl / MAX(SHIP:MASS * 1000, 1), 4) + " m right"
+          + CHAR(10) + "  propellant by side (units):" + asG
+          + CHAR(10) + "  held trims: aileron trim " + ROUND(dTrimA, 3) + " deg (ELV_DIF units, + = LEFT roll), aileron " + ROUND(dAil, 3)
+          + ", rudder " + ROUND(dRudC, 3) + " (no held rudder trim exists: the rudder is a loop), elevator trim "
+          + ROUND(dTrimE, 3) + "; beta " + ROUND(asBeta, 2) + " deg (+ = velocity to the right), Mach " + ROUND(dapMach(), 2)
+          + asRows).
+}
+
 // the main gear's contact relative to the CoM in body axes (the fore-aft middle of each main gear's bounds' bottom
 // face), and the pitch above which the CoM is behind the contact: gravity then lifts the nose on the mains. The CoM
 // is kOS's origin; the parts' mass-weighted origins are logged against it, and the root part and ALTITUDE's point
@@ -1522,6 +1583,7 @@ FUNCTION landRun {
     }
     ldSay("A/L: aim shift " + ROUND(sf, 1) + " m, K_DR_SRW " + ROUND(ags["k_dr_srw"], 1) + ", guidance mass " + ROUND(LD_VMASS)
           + " kg (vehicle " + ROUND(SHIP:MASS, 4) + " t / calibration " + ROUND(LD_MASS_CAL / 1000, 1) + " t)").
+    ldAlStartSay().                         // T1087: the lateral CG, tank levels and held trims, logged once
     IF dispOn { tdPagesOff(). }             // the TAEM pages end with TAEM (VERT SIT 2's A/L box has flashed); their
                                             // windows stay as the DAP's button rows to landRun's end (ldEnd: tdClose)
     LOCAL gearDown IS FALSE.
@@ -1711,7 +1773,11 @@ FUNCTION landRun {
     }
     IF dReqEnd { ldEnd("END: the vehicle is the pilot's (every surface back to the stick)"). RETURN FALSE. }
     BRAKES ON.
-    ldSay("WHEELS STOP at x " + ROUND(ldState()["x"]) + " m (" + ROUND(ldRwy["len"] - ldState()["x"]) + " m of runway left)").
+    IF wow {                                // T1092: a rollout stops only with weight on wheels (the mains' latch above)
+        ldSay("WHEELS STOP at x " + ROUND(ldState()["x"]) + " m (" + ROUND(ldRwy["len"] - ldState()["x"]) + " m of runway left)").
+    } ELSE {                                // the program ended without a touchdown (splashed / off the runway / vehicle done): no runway margin exists
+        ldSay("STOPPED without weight on wheels at x " + ROUND(ldState()["x"]) + " m, y " + ROUND(ldState()["y"]) + " m (not a rollout)").
+    }
     ldEnd("landRun done").
     RETURN TRUE.
 }

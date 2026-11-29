@@ -1,4 +1,4 @@
-r"""Holo HUD 1.0.0 install: installs this release into a KSP folder. Double-click INSTALL.bat (beside this
+r"""Holo HUD 1.0.1 install: installs this release into a KSP folder. Double-click INSTALL.bat (beside this
 file), with KSP closed.
 
   1. Finds your KSP folders (the ones with KSP_x64.exe and GameData): this folder or one above it, Steam's libraries,

@@ -16,7 +16,7 @@ namespace KalsCoproc
         public double tigMet, tig;                 // o2Val["tig"] (met s), its UT (0 when no burn is shown)
         public double[] dv = new double[3];        // o2Val dvx / dvy / dvz
         public double tot;                         // o2qDvTot
-        public double omsSel, guidSel;             // o2Val["oms"], o2Val["guid"]
+        public double omsSel, guidSel, guidShow;   // o2Val["oms"], o2Val["guid"], the GUID word shown (T1109: PEG 7 while SW 02 holds the burn's PEG 4 / PEG 8 target task; o2qGuidShow)
         public bool omsOn;                         // NOT ro AND (a left or a right engine is available)
         public int[] omsDim = new int[0], gdim = new int[0];
         public string[] gwhy = new string[] { "", "", "" };
@@ -61,7 +61,7 @@ namespace KalsCoproc
             o.ld = B(l, "ld"); o.ro = B(l, "ro"); o.post = B(l, "post"); o.sh = B(l, "sh"); o.p4 = B(l, "p4"); o.p8 = B(l, "p8");
             o.met = D(l, "met"); o.now = D(l, "now"); o.tigMet = D(l, "tigMet"); o.tig = D(l, "tig");
             o.dv = DL(l, "dv"); o.tot = D(l, "tot");
-            o.omsSel = D(l, "omsSel"); o.guidSel = D(l, "guidSel"); o.omsOn = B(l, "omsOn");
+            o.omsSel = D(l, "omsSel"); o.guidSel = D(l, "guidSel"); o.guidShow = l.ContainsKey(new StringValue("guidShow")) ? D(l, "guidShow") : o.guidSel; o.omsOn = B(l, "omsOn");
             o.omsDim = IL(l, "omsDim"); o.gdim = IL(l, "gdim"); o.gwhy = SL(l, "gwhy");
             o.burnTxt = S(l, "burnTxt"); o.srcNames = SL(l, "srcNames"); o.massT = D(l, "massT"); o.typ = S(l, "typ");
             o.p8Ok = B(l, "p8Ok"); o.p8Aimt = D(l, "p8Aimt"); o.p8Miss = D(l, "p8Miss");
@@ -100,7 +100,7 @@ namespace KalsCoproc
             else pg.Read(1, 49, "---/--:--:--", "D");
             // row 2: GUID | the TIG countdown
             pg.Seg(2, 1, "GUID");
-            pg.Choice("guid", (int)Math.Round(i.guidSel), 2, new[] { It(8, "PEG 4"), It(15, "PEG 7"), It(22, "PEG 8") }, !ro, i.gdim, i.gwhy);
+            pg.Choice("guid", (int)Math.Round(i.guidShow), 2, new[] { It(8, "PEG 4"), It(15, "PEG 7"), It(22, "PEG 8") }, !ro, i.gdim, i.gwhy);
             if (sh) pg.Read(2, 49, O2Fmt.Cd(i.tig - i.now));
             // row 3: BURN | WT
             pg.Seg(3, 1, "BURN");
@@ -182,9 +182,9 @@ namespace KalsCoproc
             if (sh)
             {
                 pg.Seg(12, 1, "VGO"); pg.Seg(12, 8, "TOT"); pg.Read(12, 12, O2Fmt.F(i.gt, 5, 1)); pg.Seg(12, 18, "m/s");
-                pg.Seg(12, 42, i.burnt ? "TGO" : "TBRN"); pg.Read(12, 49, (i.gdl && i.burnt) ? "-----" : O2Fmt.Ms(i.tg));
+                pg.Seg(12, 42, i.burnt ? "TGO" : "TBRN"); pg.Read(12, 49, O2Fmt.Ms(i.tg));
                 string[] vn = { "VGX", "VGY", "VGZ" };
-                for (int k = 0; k < 3; k++) { pg.Seg(13 + k, 3, vn[k]); pg.Read(13 + k, 8, i.gdl ? "------" : O2Fmt.Sv(i.gb[k], 5, 1)); }
+                for (int k = 0; k < 3; k++) { pg.Seg(13 + k, 3, vn[k]); pg.Read(13 + k, 8, O2Fmt.Sv(i.gb[k], 5, 1)); }
                 pg.Seg(13, 42, "HA"); pg.Seg(13, 49, "TGT"); pg.Read(13, 53, O2Fmt.F(i.raT, 5, 1));
                 pg.Seg(13, 59, "CUR"); pg.Read(13, 63, O2Fmt.F(i.raC, 5, 1)); pg.Seg(13, 69, "km");
                 pg.Seg(14, 42, "HP"); pg.Seg(14, 49, "TGT"); pg.Read(14, 53, O2Fmt.F(i.rpT, 5, 1));

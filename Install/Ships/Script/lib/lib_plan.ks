@@ -2,7 +2,7 @@
 //  LIB_PLAN.KS  --  the deorbit plan file, written and read
 // ============================================================================
 //  Loaded with RUNONCEPATH by deorbit_plan.ks, which writes the plan file (0:/deorbit_plan.txt), and by
-//  shuttle_exec.ks, fam_build.ks and ops3q.ks, which read it. The programs share no script state, so the
+//  ops2q.ks, shuttle_exec.ks, fam_build.ks and ops3q.ks, which read it. The programs share no script state, so the
 //  file carries the planner's choices to the others: the runway, the aim point, the entry angle, the
 //  bank, the burn time and the rotation epoch at the entry interface. Writer and reader share one file
 //  so the format cannot drift apart.

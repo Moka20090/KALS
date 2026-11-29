@@ -31,6 +31,9 @@ FUNCTION o2p8Why {
 // "" when the aim is the plan's coast), next (the next burn's name, "" = half an orbit))
 FUNCTION o2p8Aim {
     PARAMETER nid.
+    IF nid < 0 OR NOT o2flLive(nid) {   // T1134: no burn (a deorbit load is node -1): no aim, not an index error (o2p8Why says why)
+        RETURN LEXICON("pt", 0, "pr", V(0, 0, 0), "pv", V(0, 0, 0), "at", 0, "ar", "", "next", "").
+    }
     LOCAL nd IS o2flN[nid].
     LOCAL st IS o2flStateAt(nd["el"], nd["ep"], nd["ep"]).
     LOCAL ai IS LEXICON("pt", nd["ep"], "pr", st[0], "pv", st[1], "at", 0, "ar", "", "next", "").

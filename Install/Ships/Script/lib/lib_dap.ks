@@ -48,7 +48,7 @@
 //          integrating GTRE (1.5 below M3) x GDQ x e, so a centred stick HOLDS THE PITCH ATTITUDE. GDQ = KPIT(M) / sqrt(q).
 //   ROLL   stick -> RHC deg - 1.25 -> (KDAMLIN + KDAMPAR|x|)x, cap DAMAX -> x GRRHC (all on Mach: 6 deg/s at full stick
 //          at M >= 1.5 .. 27 at M <= 0.6); the rate error about the stability axis (the command x cos alpha, the
-//          steady-turn roll rate removed) -> aileron = GDA x error (P only below M1.25; a slow aileron trim above).
+//          steady-turn roll rate removed) -> aileron = GDA x error + a slow aileron trim (CSS: held below M1.25; AUTO: to touchdown).
 //          GDA = KGDA(M) / q. The orbiter's 0.1 s stick prefilter is the OMS gimbal's own lag (response speed 10).
 //   YAW    IN FLIGHT: automatic, as on the orbiter. The rudder (by deploy angle; its stick input is locked in CSS
 //          roll/yaw) coordinates the turn (the roll command x sin alpha + the steady-turn yaw rate: GDRC = KDRC / q on
@@ -153,7 +153,8 @@ GLOBAL LOOP_P IS 5.            // 1/s: pitch loop gain GDQ x |Md| at Q_REF (x sq
 GLOBAL LOOP_R IS 10.           // 1/s: roll loop gain GDA x Ld at every q
 GLOBAL Q_REF IS 15.            // kPa
 GLOBAL QB_MIN IS 4.            // kPa: the gain-scheduling floor (the orbiter's QBLIM; rollout)
-GLOBAL GTRA IS 0.1.            // 1/s: the CSS aileron trim above M1.25 (held below, FSSR TGTRA_CSS)
+GLOBAL GTRA IS 0.1.            // 1/s: the aileron trim: CSS above M1.25 (held below, FSSR TGTRA_CSS); AUTO to touchdown
+                               // (T1086; SCOM 2.13: roll trim is automatic in AUTO until rollout)
 GLOBAL QTURN_TAU IS 1.         // s: the turn-term filter
 // |Md| / q, nose-up deg/s2 per deg of elevator per kPa (ELV_SYM, identified in flight tests)
 GLOBAL MD_TAB IS LIST(LIST(0.3, 0.145), LIST(0.9, 0.147), LIST(1.2, 0.150), LIST(1.6, 0.122), LIST(2.0, 0.099),
@@ -992,7 +993,7 @@ FUNCTION dapInit {
     SET dGmbLim0 TO -1.
     FOR eng IN SHIP:ENGINES {
         IF NOT dGmbHave AND eng:HASMODULE("ModuleGimbal") {
-            IF eng:TITLE:CONTAINS("Manoeuvring") OR eng:TITLE:CONTAINS("Maneuvering") OR eng:TITLE:CONTAINS("Viking") {
+            IF eng:NAME:CONTAINS("AJ10") OR eng:TITLE:CONTAINS("Manoeuvring") OR eng:TITLE:CONTAINS("Maneuvering") OR eng:TITLE:CONTAINS("Viking") {
                 SET dGmb TO eng.
                 SET dGmbHave TO TRUE.
             }
@@ -1571,7 +1572,7 @@ FUNCTION dapDmRec {
     PARAMETER tg.
     LOCAL lv IS dapDmLive(tg).
     LOCAL m IS "".
-    IF lv[0] AND tg["ohalrt"] { SET m TO TG_DM_MSG_STRT. }
+    IF lv[0] AND tg["ohalrt_cue"] { SET m TO TG_DM_MSG_STRT. }
     IF dapDmMepRec(tg, lv) { SET m TO (m + " " + TG_DM_MSG_MEP):TRIM. }
     RETURN m.
 }
@@ -1607,7 +1608,7 @@ FUNCTION dapDmShow {
         SET dBtnStrt:TEXT TO "OTT OVHD".
         SET dBtnStrt:ENABLED TO und AND tg["t_to_hac"] >= TG_DM_T_HAC_STRT.   // the undo under MEP too
     } ELSE {
-        SET dBtnStrt:TEXT TO CHOOSE "OTT STRT !" IF lv[0] AND tg["ohalrt"] ELSE "OTT STRT".
+        SET dBtnStrt:TEXT TO CHOOSE "OTT STRT !" IF lv[0] AND tg["ohalrt_cue"] ELSE "OTT STRT".
         SET dBtnStrt:ENABLED TO lv[0].
     }
     IF NOT tg["nep"] {
@@ -2296,7 +2297,10 @@ FUNCTION dapTickK {
         LOCAL pturn IS -57.2958 * 9.81 / vm * clampV(TAN(clampV(phi, 89)), 1.73) * SIN(th).
         SET pe TO pc * COS(aoa) - (pk - pturn).
         LOCAL gda IS LOOP_R / tabLook(LD_TAB, mach) / qkc * MIN(1, DAP_WARP_KT_R / (LOOP_R * DT)).   // the warp cap
-        IF mach > 1.25 AND mach < 3.55 {
+        // the trim: CSS above M1.25 only (the orbiter's CSS trim ends there); AUTO down to the main-gear contact (the
+        // ground branch holds it), as the orbiter's: a trim held from the supersonic turns left the subsonic bank
+        // loop fighting it (T1086: B1 asked 4.8 deg of bank on final and flew 0.4)
+        IF mach < 3.55 AND (mach > 1.25 OR NOT dCssR) {
             SET dTrimA TO clampV(dTrimA + GTRA * gda * pe * DT, 3).
         }
         LOCAL room IS MAX(AIL_ROOM_MIN, MIN(AIL_LIM, ELV_LIM - ABS(dElev))).

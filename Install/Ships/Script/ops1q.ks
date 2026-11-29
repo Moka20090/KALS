@@ -263,6 +263,12 @@ IF asc_site[0]["name"] <> "KSC" { SET ASC_ABR_CONT[0] TO LIST(). }
 // THE LAUNCH-TARGET BOX FIRST, before anything else runs: the target altitude (km; the apoapsis at MECO), the
 // inclination and a selector for the launch azimuth (north / south): ACCEPT sets ASC_VDMAG + ASC_TGT_AP, ASC_TGT_INC,
 // ASC_LAUNCH_DIR, ASC_HDG_DELTA (lib_ascent_gui); CANCEL flies nothing. SET ASC_GUI TO FALSE. before the run skips it.
+// T1099b: the TAL landing-weight limits the box reads (asc_tal_wt_bad / asc_tal_mono_x run in it, long before the TAL code below
+// declares anything): declared here, above the box call. See the T1099 note at asc_tal_wt_apply for what they do.
+GLOBAL ASC_TAL_LAND_ON IS TRUE.     // FALSE: the dump by the ET's margin only
+GLOBAL ASC_TAL_LAND_MAX IS LEXICON("ZZA", 26.5, "MRN", 24.0, "SNN", 26.5).   // t: the landing mass over which a TAL dumps
+GLOBAL ASC_TAL_WT_SITES IS LIST("MRN").
+GLOBAL ASC_TAL_MONO_KEEP IS 222.5.  // units: what ops6q's pre-entry monoprop dump keeps (MONO_PEAK_UNITS + MONO_PRE_FRAC x MONO_USED_EST)
 LOCAL asc_gui_on IS TRUE.
 IF DEFINED ASC_GUI { SET asc_gui_on TO ASC_GUI. }
 LOCAL asc_gui_ok IS TRUE.
@@ -459,6 +465,9 @@ IF DEFINED ASC_SEP_RT { SET asc["sep_rt"] TO ASC_SEP_RT. SET asc["sep_rt_rtls"] 
 SET asc["sep_rcs0"] TO FALSE.
 SET asc["t_sep"] TO 0.
 SET asc["sep_v0"] TO LIST().
+SET asc["sep_hd"] TO FALSE.          // T1139: heads down at the ET sep (the roll to heads up still to fly)
+SET asc["sep_hold"] TO FALSE.        // T1139: the attitude is held until the orbiter is clear of the ET
+SET asc["sep_lg"] TO -1.             // T1139: the last #etrng line's MET
 // the dump's size (t: ASC_TAL_DUMP, or the RTLS's two-level rule); the RTLS's state (lib_ascent_rtls.ks; empty:
 // none)
 SET asc["oms_dump"] TO 0.
@@ -1394,13 +1403,16 @@ GLOBAL ASC_TAL_NEED_RE IS -50.     // m/s: a TAL without its dump lights it (onc
 // still dumps, in powered flight, the OMS that would land it over its site's limit (the real Shuttle's TAL OMS dump is a
 // pre-MECO weight / c.g. dump). Flight C kept 4.15 t of OMS, came to TAEM at
 // 25.46 t and stopped 31 m past MRN20's end. The limits from the A/L sim: MRN20
-// (1249 m) 25.1 t -> 60 m left; ZZA30 / SNN23 (2378 m) 26.5 t -> 276 m, touchdown alpha 11.8 under the 12 deg tail cap.
+// (1249 m) 25.1 t -> 60 m left (MRN: 24.0 t since T1099, the owner 2026-11-21); ZZA30 / SNN23 (2378 m) 26.5 t -> 276 m, touchdown alpha 11.8 under the 12 deg tail cap.
 // The dump takes the predicted landing mass (asc_tal_land_m) to the limit less ASC_TAL_LAND_PAD (asc_tal_land_x), tested
 // with the margin (asc_tal_need: state 4); no relight by the margin after it (its thrust only adds dV).
-GLOBAL ASC_TAL_LAND_ON IS TRUE.     // FALSE: the dump by the ET's margin only
-GLOBAL ASC_TAL_LAND_MAX IS LEXICON("ZZA", 26.5, "MRN", 25.1, "SNN", 26.5).   // t: the landing mass over which a TAL dumps
+// (ASC_TAL_LAND_ON / LAND_MAX / WT_SITES / MONO_KEEP are declared above the launch-target box, which reads them: T1099b)
+// T1099 (the owner 2026-11-21: "24 tons, and make sure that MRN is not selectable when the mass of the orbiter with no OMS
+// fuel exceeds 24 tons"): a site in ASC_TAL_WT_SITES is no TAL site of the flight when the orbiter's mass with the OMS tanks
+// empty (asc_tal_zero_m, weighed on the pad) is over its ASC_TAL_LAND_MAX: no dump can land it there. It leaves
+// ASC_TAL_SITES as a weather ban does (not ranked, not listed, never picked); the target box shows it NO WT (lib_ascent_gui),
+// asc_tal_wt_apply takes it out when the box is skipped (ASC_GUI FALSE) or the vessel was still packed there.
 GLOBAL ASC_TAL_LAND_PAD IS 0.3.     // t: the dump's target is the limit less this
-GLOBAL ASC_TAL_MONO_KEEP IS 222.5.  // units: what ops6q's pre-entry monoprop dump keeps (MONO_PEAK_UNITS + MONO_PRE_FRAC x MONO_USED_EST)
 
 // TAL in stage 2 (at the selection, or at PEG's start for a stage-1 selection): PEG's target to the site from its
 // next pass, the OMS dump OMS_DELAY s later (after a stage-2 selection, asc_tal_need's)
@@ -1415,7 +1427,7 @@ FUNCTION asc_tal_go {
   SET asc["oms_need"] TO ASC_TAL_DUMP_NEED AND ASC_TAL_DUMP > 0 AND asc["s2_t0"] >= 0 AND met > asc["s2_t0"] + 1e-6.
   IF asc["oms_need"] {                      // no dump yet (asc_tal_need tests at ASC_TAL_NEED_DT s)
     IF asc["tal_m0"] < 0 {
-      IF asc["oms_tk"]:LENGTH < 4 { SET asc["oms_tk"] TO asc_oms_parts(). }
+      asc_tal_tk().
       SET asc["tal_m0"] TO asc_oms_mass().
     }
   } ELSE IF ASC_TAL_DUMP > 0 { SET asc["oms_t0"] TO met + ASC_TAL_OMS_DELAY. SET asc["oms_st"] TO 1. }
@@ -1910,6 +1922,13 @@ FUNCTION asc_tal_check {
   }
 }
 
+// the AJ10s on board (a scan: asc["oms"] holds them only while a dump runs)
+FUNCTION asc_aj10s {
+  LOCAL l IS LIST().
+  FOR en IN SHIP:ENGINES { IF en:NAME:CONTAINS("AJ10") { l:ADD(en). } }
+  RETURN l.
+}
+
 // a stage-2 TAL's dump by need: at the first converged pass ASC_TAL_NEED_DT s after the selection, asc_tal_check's
 // margin (the ET's dV less VGO, the OMS left out): ASC_TAL_NEED_FREE or more, no dump; less, the dump (ASC_TAL_DUMP
 // t) from now; with no dump, a margin under ASC_TAL_NEED_RE later (TGO over ASC_TAL_OMS_TGO_OFF + 20 s) lights what
@@ -1921,10 +1940,24 @@ FUNCTION asc_tal_need_do {                // the state after nd (0 to test, 1 no
   RETURN nd.
 }
 
+// asc["oms_tk"] for a stage-2 TAL before its dump: asc_oms_parts reads the AJ10s from asc["oms"], which is empty until
+// the dump starts, and then returns five empty lists (a LENGTH of 5 passed the old "found" test, so the landing mass
+// read -1 for good). The AJ10s are put into asc["oms"] for the call; the lists are kept only when they hold the OMS
+// tanks and the ET's, else asc["oms_tk"] stays as it was and the next call looks again
+FUNCTION asc_tal_tk {
+  LOCAL tk IS asc["oms_tk"].
+  IF tk:LENGTH >= 4 { IF tk[0]:LENGTH > 0 AND tk[1]:LENGTH > 0 { RETURN. } }
+  LOCAL e0 IS asc["oms"]:LENGTH = 0.
+  IF e0 { FOR en IN asc_aj10s() { asc["oms"]:ADD(en). } }
+  SET tk TO asc_oms_parts().
+  IF e0 { asc["oms"]:CLEAR(). }
+  IF tk[0]:LENGTH > 0 AND tk[1]:LENGTH > 0 { SET asc["oms_tk"] TO tk. }
+}
+
 // The landing mass (t) predicted now: the parts that stay on after the ET sep (DECOUPLEDIN below the ET tanks'),
 // less the monoprop ops6q dumps before the entry (over ASC_TAL_MONO_KEEP units); -1 when the ET is not known
 FUNCTION asc_tal_land_m {
-  IF asc["oms_tk"]:LENGTH < 4 { SET asc["oms_tk"] TO asc_oms_parts(). }
+  asc_tal_tk().
   IF asc["oms_tk"]:LENGTH < 4 OR asc["oms_tk"][1]:LENGTH = 0 { RETURN -1. }
   LOCAL et IS asc_sep_in(asc["oms_tk"][1]).
   LOCAL m IS 0.
@@ -1946,6 +1979,24 @@ FUNCTION asc_tal_land_x {
   IF ml <= ASC_TAL_LAND_MAX[site] { RETURN 0. }
   LOCAL x IS MIN(ml - ASC_TAL_LAND_MAX[site] + ASC_TAL_LAND_PAD, MIN(ASC_TAL_DUMP, asc_oms_mass())).
   RETURN CHOOSE x IF x > ASC_HO_DUMP_MIN ELSE 0.
+}
+
+// t of monoprop ops6q dumps before the entry (over ASC_TAL_MONO_KEEP units), from the ship's parts
+FUNCTION asc_tal_mono_x {
+  LOCAL mu IS 0.
+  LOCAL md IS 0.004.
+  FOR pt IN SHIP:PARTS {
+    FOR rs IN pt:RESOURCES { IF rs:NAME = "MonoPropellant" { SET mu TO mu + rs:AMOUNT. SET md TO rs:DENSITY. } }
+  }
+  RETURN MAX(0, mu - ASC_TAL_MONO_KEEP) * md.
+}
+// T1099: TRUE when site is held back for weight: a site of ASC_TAL_WT_SITES with mz (t, the orbiter's mass with no OMS
+// propellant, the monoprop dump taken) over its ASC_TAL_LAND_MAX; FALSE for any other site, at or under the limit,
+// unmeasured (mz < 0) or with ASC_TAL_LAND_ON FALSE
+FUNCTION asc_tal_wt_bad {
+  PARAMETER site, mz.
+  IF NOT ASC_TAL_LAND_ON OR mz < 0 OR NOT ASC_TAL_WT_SITES:CONTAINS(site) OR NOT ASC_TAL_LAND_MAX:HASKEY(site) { RETURN FALSE. }
+  RETURN mz > ASC_TAL_LAND_MAX[site].
 }
 
 FUNCTION asc_tal_need {
@@ -1975,6 +2026,29 @@ FUNCTION asc_tal_need {
   SET asc["oms_dump"] TO left.
   SET asc["oms_t0"] TO met.
   SET asc["oms_st"] TO 1.
+}
+
+// T1099: the orbiter's mass with the OMS tanks empty (t) on the pad, ops6q's monoprop dump taken: the box's weighing
+// (lib_ascent_gui asc_gui_orb: the orbiter with its payload and OMS, the ET and SRBs out); -1 while packed / not measured
+FUNCTION asc_tal_zero_m {
+  IF NOT SHIP:UNPACKED { RETURN -1. }
+  LOCAL ob IS asc_gui_orb(SHIP:PARTS, SHIP:ENGINES, SHIP:MASS, TRUE).
+  IF ob[0] <= 0 { RETURN -1. }
+  RETURN ob[0] - ob[1] - asc_tal_mono_x().
+}
+// before liftoff: every site of ASC_TAL_SITES held back for weight (asc_tal_wt_bad) leaves it and goes into ASC_TAL_WT
+// (the box did it already when it had the weight: nothing left to take); ASC_TAL_WT_M the mass. All gone = no TAL (asc_ban_b).
+FUNCTION asc_tal_wt_apply {
+  LOCAL t0 IS TIME:SECONDS.
+  UNTIL SHIP:UNPACKED OR TIME:SECONDS > t0 + 5 { WAIT 0.2. }
+  LOCAL mz IS asc_tal_zero_m().
+  IF mz < 0 { RETURN. }
+  SET ASC_TAL_WT_M TO mz.
+  LOCAL keep IS LIST().
+  FOR st IN ASC_TAL_SITES {
+    IF asc_tal_wt_bad(st, mz) { IF NOT ASC_TAL_WT:CONTAINS(st) { ASC_TAL_WT:ADD(st). } } ELSE { keep:ADD(st). }
+  }
+  SET ASC_TAL_SITES TO keep.
 }
 
 // ---- THE OMS ASSIST, active only when the mass exceeds the limits without it: both AJ10s burn with the SSMEs from
@@ -2831,6 +2905,17 @@ FUNCTION asc_etsep {
   }
   SET asc["t_sep"] TO asc_met().
   SET asc["sep_rcs0"] TO RCS.
+  // T1139: separated with the roll to heads up still to fly (a late 2EO / 3EO): the roll would swing the wings through
+  // the ET at ~4 m, so the attitude is held and the translation away from the ET goes on until the orbiter is clear
+  // (asc_etclr, asc_sep_thru)
+  SET asc["sep_hd"] TO ASC_SEP_THRU_ON AND VDOT(SHIP:FACING:TOPVECTOR, UP:VECTOR) < 0.
+  IF asc["sep_hd"] {
+    SET asc["sep_away"] TO SHIP:FACING:TOPVECTOR.   // away from the ET: the top at the sep, held in space
+    SET asc["sep_dir0"] TO asc_dir.
+    SET asc_dir TO SHIP:FACING.
+    SET asc["sep_hold"] TO ASC_SEP_ROLL_D > 0.
+    SET asc["sep_lg"] TO -1.
+  }
   IF asc["abort"] = "RTLS" { SET asc["sep_rt"] TO asc["sep_rt_rtls"]. }
   IF asc["sep_up"] > 0 OR asc["sep_rt"] > 0 {
     RCS ON.
@@ -2848,9 +2933,83 @@ FUNCTION asc_etsep {
 // part's top (away from the ET), right = its starboard; the attitude held. Then the mode's next step. The log: the
 // nearest vessel (the ET) at its first sight and at the end (asc_et_rel: its velocity relative to the orbiter < 0 on
 // both axes = clearing).
+// T1139 (the owner 2026-11-22 23:1x, watching a 3EO: "The ET just recontacted the orbiter ... I suggest translating away
+// from the ET through the roll to heads-up."): a separation with the roll to heads up still to fly (SAIL 20261122_225836:
+// MECO at MET 226.6 with the roll just started, the 5 s translation ended with the orbiter's CoM 4 m from the ET's box and
+// 1 m/s of drift, the roll 118 deg done: the 12 m wing swept through the ET). After the translation of the sep: (1) the
+// attitude is held (the roll waits) while the CoM is nearer the ET's box than ASC_SEP_ROLL_D; (2) the translation away
+// from the ET (the top at the sep, held in space, split onto the top and starboard jets as the roll turns the body) goes on
+// through the roll until the roll is within ASC_SEP_THRU_ROLL deg of heads up AND the CoM is ASC_SEP_THRU_D m from the
+// box; ASC_SEP_THRU_T s from the sep at most. A separation that is heads up already (every other) is unchanged.
+GLOBAL ASC_SEP_THRU_ON IS TRUE.         // FALSE: the old sequence (5 s up, then the roll at once)
+GLOBAL ASC_SEP_ROLL_D IS 16.         // m: the roll waits until the CoM is this far from the ET's box (the wing's 12 m + margin); 0: no hold
+GLOBAL ASC_SEP_THRU_D IS 25.         // m: and the translation ends when the CoM is this far (and the roll done)
+GLOBAL ASC_SEP_THRU_ROLL IS 20.      // deg: the roll counts as done within this of heads up
+GLOBAL ASC_SEP_THRU_T IS 35.         // s: from the sep at most
+GLOBAL ASC_SEP_LOG_DT IS 0.5.           // s between the #etrng lines
+
+FUNCTION asc_sep_dist {              // m: the CoM to the ET's bounds box (the nearest vessel within 2 km); 9999 with none
+  LOCAL ef IS asc_ho_et().
+  IF NOT ef[0] { RETURN 9999. }
+  LOCAL b IS ef[1]:BOUNDS.
+  LOCAL qi IS b:FACING:INVERSE.
+  RETURN asc_box_d(qi * (V(0, 0, 0) - b:ABSORIGIN), b:RELMIN, b:RELMAX).
+}
+
+FUNCTION asc_sep_free {              // the held attitude back to the steering's target (once)
+  IF NOT asc["sep_hold"] { RETURN. }
+  SET asc["sep_hold"] TO FALSE.
+  SET asc_dir TO asc["sep_dir0"].
+  asc_note(asc, "ET CLEAR OF THE ROLL: ROLL TO HEADS UP").
+}
+
+// the work from the end of the sep's own translation: TRUE while the translation goes on (the phase stays ETCLR)
+FUNCTION asc_sep_thru {
+  PARAMETER dt, dm.                  // s from the sep, m CoM to the ET's box now
+  LOCAL tp IS VXCL(SHIP:FACING:FOREVECTOR, UP:VECTOR).
+  LOCAL ra IS 0.                     // deg: the roll still to go
+  IF tp:MAG > 0.1 { SET ra TO VANG(SHIP:FACING:TOPVECTOR, tp). }
+  LOCAL ph IS "R".
+  IF dt >= ASC_SEP_THRU_T { SET ph TO "E". }
+  ELSE IF asc["sep_hold"] AND dm < ASC_SEP_ROLL_D { SET ph TO "H". }
+  ELSE IF ra <= ASC_SEP_THRU_ROLL AND dm >= ASC_SEP_THRU_D { SET ph TO "E". }
+  LOCAL ct IS 0.
+  LOCAL cs IS 0.
+  IF ph <> "E" {
+    LOCAL av IS asc["sep_away"].
+    SET ct TO VDOT(av, SHIP:FACING:TOPVECTOR).
+    SET cs TO VDOT(av, SHIP:FACING:STARVECTOR).
+    LOCAL m IS MAX(ABS(ct), ABS(cs)).
+    IF m > 0.05 { SET ct TO ct / m. SET cs TO cs / m. } ELSE { SET ct TO 0. SET cs TO 0. }
+    RCS ON.
+    SET SHIP:CONTROL:TOP TO ct.
+    SET SHIP:CONTROL:STARBOARD TO cs.
+  }
+  IF ph <> "H" { asc_sep_free(). }
+  asc_sep_log(dt, ph, dm, ra, ct, cs).
+  RETURN ph <> "E".
+}
+
+FUNCTION asc_sep_log {               // the #etrng line each ASC_SEP_LOG_DT s: MET, phase (S sep's own, H hold, R roll, E end), s from the sep, CoM-to-box m, CoM-to-CoM m, roll to go deg, the jets' top / starboard commands, the relative velocity along top / starboard
+  PARAMETER dt, ph, dm, ra, ct, cs.
+  IF asc["log"] = "" OR asc_met() < asc["sep_lg"] + ASC_SEP_LOG_DT { RETURN. }
+  SET asc["sep_lg"] TO asc_met().
+  LOCAL ef IS asc_ho_et().
+  LOCAL dc IS -1.
+  IF ef[0] { SET dc TO ef[1]:DISTANCE. }
+  LOG "#etrng," + asc_met() + "," + ph + "," + ROUND(dt, 2) + "," + ROUND(dm, 2) + "," + ROUND(dc, 2) + "," + ROUND(ra, 1) + ","
+    + ROUND(ct, 2) + "," + ROUND(cs, 2) + "," + asc_et_rel():JOIN(";") TO asc["log"].
+}
+
 FUNCTION asc_etclr {
   LOCAL dt IS asc_met() - asc["t_sep"].
   IF asc["sep_v0"]:LENGTH = 0 { SET asc["sep_v0"] TO asc_et_rel(). }
+  IF asc["sep_hd"] {                    // T1139
+    LOCAL dm IS asc_sep_dist().
+    IF dt >= MAX(asc["sep_up"], asc["sep_rt"]) {
+      IF asc_sep_thru(dt, dm) { RETURN "ETCLR". }
+    } ELSE { asc_sep_log(dt, "S", dm, 0, 0, 0). }
+  }
   IF dt >= asc["sep_rt"] { SET SHIP:CONTROL:STARBOARD TO 0. }
   IF dt >= asc["sep_up"] { SET SHIP:CONTROL:TOP TO 0. }
   IF dt < MAX(asc["sep_up"], asc["sep_rt"]) { RETURN "ETCLR". }
@@ -6380,6 +6539,7 @@ CLEARSCREEN.
 LOCAL asc_go IS asc_gui_ok.
 IF asc_go { SET asc_go TO asc_body_ok(). }
 IF asc_go { SET asc_go TO asc_plane_ok(). }
+IF asc_go { asc_tal_wt_apply(). }          // T1099: a TAL site too heavy without its OMS is no TAL site
 IF asc_go {
   SET asc["pg"] TO adInit().
   IF NOT asc["pg"] { asc_con_init(). }
@@ -6416,6 +6576,10 @@ IF asc_go {
   asc_note(asc, "RTLS SITE " + ASC_RTLS_SITE["name"] + "  " + ROUND(asc_site[1] / 1000, 1) + " KM FROM THE PAD").
   IF ASC_TAL_BAN:LENGTH > 0 {             // the target box's weather bans
     asc_note(asc, "TAL NO WX " + ASC_TAL_BAN:JOIN(" ") + (CHOOSE ": NO TAL" IF ASC_TAL_SITES:LENGTH = 0 ELSE "")).
+  }
+  IF ASC_TAL_WT:LENGTH > 0 {              // T1099: held back for weight
+    asc_note(asc, "TAL " + ASC_TAL_WT:JOIN(" ") + " NOT AVAILABLE: " + ROUND(ASC_TAL_WT_M, 1) + " T WITHOUT OMS, OVER "
+      + ROUND(ASC_TAL_LAND_MAX[ASC_TAL_WT[0]], 1) + " T" + (CHOOSE ": NO TAL" IF ASC_TAL_SITES:LENGTH = 0 ELSE "")).
   }
   asc_note(asc, "OPS1 READY").
   STEERINGMANAGER:RESETTODEFAULT().        // not a stopped run's PITCHTS / ROLLTS / YAWTS (read back as the 'before')

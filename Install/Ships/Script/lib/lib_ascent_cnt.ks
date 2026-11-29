@@ -141,7 +141,8 @@ GLOBAL ASC_CNT_LAW_HOR IS 45.0.          // km: the RTLS law's hand-over distanc
 // MECO VI 1100-1400; without the gate an early MODE SEL 2 (HDOT 150-300 m/s at the 2nd out) cut on its FIRST pass
 // toward NKT31 at 58-75 deg off the track, d 127-145 km, which the GRTLS cannot reach (the truth mapper: BAIL_END):
 // A 310-state test lost 51 landings the old law made (td >= -3 km, KD 1.3; 76 at KD 1.0); with the gate 15 (2).
-// The RTLS law (cn["rtls"]) is not gated. 0: no gate. The pad search's hold predictor (CntHold, C#) does not gate yet.
+// The RTLS law (cn["rtls"]) is not gated. 0: no gate. The pad search's hold predictor (CntHold, C#) gates the same way:
+// it reads LAW_REL from ASC_BGL_HOLD_K[25] (lib_ascent_padcs.ks) and skips an end past it (T983 part 2).
 GLOBAL ASC_CNT_LAW_REL IS 45.0.          // deg
 // the ends it judges: every end of the East Coast ELS (bg1.CONT_SITES: BDA MYR NKT DOV LGA YHZ YQX), name, lat, lng of
 // the threshold (hud/hud_runways.txt, as OPS 6's CONT table)

@@ -1,7 +1,7 @@
 @echo off
-rem Installs Holo HUD 1.0.0 in your KSP folder; close KSP first. UNINSTALL.bat removes it.
+rem Installs Holo HUD 1.0.1 in your KSP folder; close KSP first. UNINSTALL.bat removes it.
 cd /d "%~dp0"
-title Holo HUD 1.0.0 install
+title Holo HUD 1.0.1 install
 set "PY="
 py -3 --version >nul 2>&1 && set "PY=py -3"
 if not defined PY (python --version >nul 2>&1 && set "PY=python")

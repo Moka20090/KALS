@@ -424,7 +424,7 @@ FUNCTION ascCssOms {
   IF on {
     IF ascCss["oms"]:LENGTH > 0 { RETURN. }
     FOR eng IN SHIP:ENGINES {
-      IF eng:HASMODULE("ModuleGimbal") AND (eng:TITLE:CONTAINS("Manoeuvring") OR eng:TITLE:CONTAINS("Maneuvering")
+      IF eng:HASMODULE("ModuleGimbal") AND (eng:NAME:CONTAINS("AJ10") OR eng:TITLE:CONTAINS("Manoeuvring") OR eng:TITLE:CONTAINS("Maneuvering")
                                             OR eng:TITLE:CONTAINS("Viking")) {
         LOCAL m IS eng:GETMODULE("ModuleGimbal").
         LOCAL lim0 IS -1.

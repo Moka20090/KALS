@@ -1,5 +1,18 @@
 HOLO HUD CHANGELOG
 
+1.0.1 (2026-11-23)
+  The HUD is drawn for the screen the game really has, and two small HUD fixes since 1.0.0.
+  - With the KAL/S plugin (KalsCoproc.dll) installed beside it, the HUD takes the size of the game's own window, windowed or
+    fullscreen, when the program starts. Before, a window of another size than display.txt said (or no display.txt) drew the HUD
+    for 3840x2160: the centre on the screen edge, double size, the bottom cut off. A game screen with no HUD image set turns the
+    HUD off and prints one CAUTION line (run INSTALL.bat again at that resolution). Holo HUD alone reads display.txt as in 1.0.0.
+  - The altitude tape's mode letter (R or W) stands right beside the altitude box when no glide-slope indicator is drawn.
+  - The HUD window no longer prints "HUD: the update runs in C#." to the kOS terminal.
+  - With the KAL/S plugin installed beside it, the display windows scale with the screen: 0.60 at 1080p, rising to full size
+    at 2160, so they are no longer way too big on a small screen. The HUD is left alone. Holo HUD without KAL/S is unchanged.
+  - HoloHud.dll is built from the current sources (the guidance symbols KAL/S draws through it were updated; unused check code
+    was removed). No change to what the HUD draws on its own.
+
 1.0.0 (2026-11-20)
   The first release: a head-up display for any aircraft.
   - The HUD: boresight, velocity vector, horizon and pitch ladder, KEAS and altitude tapes (radar altitude below 5000 ft

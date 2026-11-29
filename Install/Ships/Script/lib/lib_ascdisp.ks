@@ -34,7 +34,7 @@ GLOBAL AD_DIR IS "asc_bg/".
 // the windows' start: TRAJ at the left edge, OMS/MPS right under it (placed on 3840x2160; a window's corner sits 30 px
 // above its page's); on a screen under 2160 px the pair keeps its x and fits from the top
 GLOBAL AD_X IS 167.                         // the TRAJ window, px
-GLOBAL AD_Y IS MAX(0, MIN(405, SCR_H - 1080)).
+GLOBAL AD_Y IS MAX(0, MIN(405, SCR_VH - 1080)).
 GLOBAL AD_X2 IS AD_X.                       // the OMS/MPS window: under TRAJ, whose window is 560 px:
 GLOBAL AD_Y2 IS AD_Y + 560.                 // its page 460 + 48 + its two button rows (2 x AD_BTN_H)
 GLOBAL AD_DT IS 1.0.                        // s between a window's updates (~1 Hz, so PEG keeps its time; the two in turn)

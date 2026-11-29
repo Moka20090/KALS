@@ -1,6 +1,6 @@
 // the C# coprocessor's fast-time sim, a line-for-line port of lib/lib_ascent_ard.ks's ard_new, ard_on, ard_thr,
 // ard_cd, ard_drag, ard_f, ard_cyc, ard_init, ard_step, ard_margin, ard_ato_need and lib_ascent_s2.ks's asc_grav, for
-// flights on 2-3 SSMEs (the droop of a 1-SSME flight, ard_droop / asc_drp_pred, is not ported yet: e = 1 is refused).
+// flights on 1-3 SSMEs (the 1-SSME droop is Droop(), e = 1).
 using System;
 using System.Collections.Generic;
 

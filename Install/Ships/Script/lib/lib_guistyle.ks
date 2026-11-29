@@ -15,11 +15,20 @@
 // ops1q.ks (lib_ascent_gui), lib_aoa.ks, lib_dap.ks, and lib_ascdisp, lib_taemdisp, traj_display, prog_display.
 @LAZYGLOBAL OFF.
 
+RUNONCEPATH("0:/lib/lib_screen.ks").               // SCR_S: the GUI scale (uiPt)
+
 GLOBAL UI_PANEL IS TRUE.                     // TRUE = the Shuttle panel look; FALSE = the plain look
 GLOBAL UI_PANEL_DIR IS "gui_panel/".         // its backgrounds, archive-relative (Ships/Script/gui_panel/)
 GLOBAL UI_PANEL_FONT IS "Consolas".          // a monospaced Windows font (kOS keeps only those); an unknown name = Arial
 GLOBAL UI_DISP IS TRUE.                      // TRUE = the display windows' frames in the panel look (with UI_PANEL)
-GLOBAL UI_DISP_PT IS 11.                     // px, the display frames' button and label text
+// a font size for the screen's GUI scale: n at scale 1 (3840x2160: unchanged); below it the small texts are raised so that
+// they stay readable after the scale (8 px on the screen, at most 13 px: the buttons, the notes and the body text)
+FUNCTION uiPt {
+    PARAMETER n.
+    IF SCR_S >= 0.9999 { RETURN n. }
+    RETURN MAX(n, MIN(13, CEILING(8 / SCR_S))).
+}
+GLOBAL UI_DISP_PT IS uiPt(11).                     // px, the display frames' button and label text
 // the 5 and 10 Hz flashes and updates in real time, not game time, so physics warp does not change them:
 // the displays' clock, real seconds (KUNIVERSE:REALTIME; TIME:SECONDS on a kOS without it). The flashes and the
 // redraws between the guidance cycles run on it, so they keep their rate under physics warp (at 4x a tick is 0.08 s
@@ -43,10 +52,10 @@ GLOBAL UI_HEAD_RGB IS RGB(0.604, 0.635, 0.667).    // #9aa2aa section headings a
 GLOBAL UI_TITLE_RGB IS RGB(0.894, 0.902, 0.910).   // #e4e6e8 the title
 GLOBAL UI_FIELD_RGB IS RGB(0.925, 0.933, 0.941).   // #eceef0 typed text
 GLOBAL UI_ON_RGB IS RGB(0.165, 0.125, 0.031).      // #2a2008 text on the amber
-GLOBAL UI_TITLE_PT IS 16.                    // font sizes: the title ...
-GLOBAL UI_HEAD_PT IS 13.                     // ... a section heading ...
-GLOBAL UI_BODY_PT IS 12.                     // ... body text and table cells ...
-GLOBAL UI_NOTE_PT IS 11.                     // ... a note
+GLOBAL UI_TITLE_PT IS uiPt(16).                    // font sizes: the title ...
+GLOBAL UI_HEAD_PT IS uiPt(13).                     // ... a section heading ...
+GLOBAL UI_BODY_PT IS uiPt(12).                     // ... body text and table cells ...
+GLOBAL UI_NOTE_PT IS uiPt(11).                     // ... a note
 GLOBAL UI_GAP IS 6.                          // px between the sections
 GLOBAL UI_CTL_H IS 24.                       // px, a button's and a text field's height
 

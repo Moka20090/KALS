@@ -137,10 +137,10 @@ namespace KalsCoproc
             TG_IPH_STURN, TG_NMI, TG_NZL_ALPHA_RATE, TG_NZ_CMD_LIM, TG_NZ_QB_BAND, TG_NZ_ROLL_MAX, TG_NZ_TOTAL_LIM,
             TG_P2TRNC1, TG_PBGC, TG_PBHC, TG_PBRC, TG_PBRCQ, TG_PHAVGC, TG_PHAVGLL, TG_PHAVGS, TG_PHAVGUL, TG_PHI2C1,
             TG_PHI2C2, TG_PHILM0, TG_PHILM1, TG_PHILM2, TG_PHILM3, TG_PHILM4, TG_PHILMSUP, TG_PHILR1, TG_PHILR2, TG_PHILS,
-            TG_PHIM, TG_PSHA3, TG_PSHA_MAX, TG_PSHA_UNWRAP_MIN, TG_PSOHAL, TG_PSRF, TG_PSSTRN, TG_QBARDL, TG_QBC1, TG_QBD_CDEQD, TG_QBD_CQDG, TG_QBC2,
+            TG_PHIM, TG_PSHA3, TG_PSHA_MAX, TG_PSHA_UNWRAP_MIN, TG_PSOHAL, TG_PSRF, TG_PSSTRN, TG_QBARDL, TG_QBC1, TG_QBMN_G1, TG_QBMN_G2, TG_QBMN_M1, TG_QBMN_M2, TG_QBMN_SL1, TG_QBMN_WT1, TG_QBMN_WT2, TG_QBD_CDEQD, TG_QBD_CQDG, TG_QBC2,
             TG_QBRLL, TG_QBRML, TG_QBRUL, TG_QB_ERROR2, TG_R1, TG_R2, TG_R2MX, TG_RERRLM, TG_RFMN, TG_RFMX, TG_RFTC,
             TG_RMINST, TG_RMOH, TG_ROLL_ACCEL, TG_ROLL_RATE, TG_RTD, TG_SB_AOA_FALLBACK, TG_STN_NZ_DE, TG_STN_NZ_MAX,
-            TG_STN_PHI_MAX, TG_STURN_DELTA, TG_TGGS,
+            TG_STN_PHI_MAX, TG_STN_NZM_K, TG_STN_NZF_OFF, TG_STURN_DELTA, TG_TGGS,
             TG_X_AIM_BASE, TG_X_AIM_NOM, TG_YERRLM, TG_Y_RANGE1, TG_Y_RANGE2, TG_ZOOM_DPSAC_GATE, TG_ZOOM_ENERGY_M,
             TG_ZOOM_MACH_BAND, TG_ZOOM_MACH_MIN, TG_ZOOM_NZ, TG_ZOOM_QBAR_BAND, TG_ZOOM_QBAR_MIN, TG_ZOOM_TAPER_M,
             TG_ZOOM_TURN_RATIO;
@@ -523,8 +523,9 @@ namespace KalsCoproc
             tg["emep"] = 0.0; tg["emax"] = 0.0;
             tg["emin"] = 0.0; tg["est"] = 0.0; tg["eowerror"] = 0.0; tg["deowerr"] = 0.0;
             tg["sturn_peak"] = -1e9; tg["had_sturn"] = false;
-            tg["emoh"] = 0.0; tg["ohalrt"] = false;
-            tg["bind_en"] = 0; tg["bind_qb"] = 0; tg["bind_rate"] = 0; tg["bind_cmd"] = 0;
+            tg["stn_nzf"] = TG_STN_NZF_OFF;
+            tg["emoh"] = 0.0; tg["ohalrt"] = false; tg["ohalrt_cue"] = false;
+            tg["bind_en"] = 0; tg["bind_qb"] = 0; tg["bind_qmn"] = 0; tg["bind_rate"] = 0; tg["bind_cmd"] = 0;
             tg["nz_roll_clamped"] = 0;
             tg["alpha_lim_hi"] = TG_ALPHA_LIM_MAX;
             tg["en_xed"] = 0;
@@ -804,6 +805,22 @@ namespace KalsCoproc
             tg["dm_rej"] = string.Join(" ", rej.ToArray());
         }
 
+        // The OTT STRT CUE (what the crew sees). The FSSR: OHALRT = EOW < EMOH and PSHA > PSOHAL and RPRED > RMOH, every cycle,
+        // no timer; EMOH = EMEP less the gap of the two ported lines (EMOH_C1 + EMOH_C2 DRPRED), a FIXED line under the
+        // overhead's energy. ohalrt (the downmode ladder's input) starts on the probe's line (emoh = en_strt, the straight-in's
+        // own energy), which falls away as the straight-in's range closes: 18 s into a TAL TAEM start it fell 10 km, below EOW,
+        // and the cue cleared with the orbiter still 10 km low. T1068: the cue = ohalrt, HELD while EOW stays under the FSSR's
+        // EMOH line (geometry gates unchanged); a press (strt) or the end of the acquisition phase ends it. The ladder (ohalrt)
+        // is not touched: flight behaviour changes only in what the crew is shown.
+        bool taemg_ohalrt_cue(Lex tg, Lex g)
+        {
+            if (tg.B("ohalrt")) return true;
+            if (tg.B("ohalrt_cue") && !tg.B("strt"))
+                return tg.N("eow") < tg.N("emep") - (TG_EMOH_C1 + TG_EMOH_C2 * tg.N("drpred"))
+                    && tg.B("strt_avail") && g.N("psha") > TG_PSOHAL && g.N("rpred") > TG_RMOH;
+            return false;
+        }
+
         // ---------------------------------------------------------------- TGTRAN
         public void taemg_tran(Lex tg, Lex st, Lex g)
         {
@@ -813,6 +830,7 @@ namespace KalsCoproc
             {
                 tg["mep"] = false;
                 tg["ohalrt"] = false;
+                tg["ohalrt_cue"] = false;
                 tg["dm_rej"] = "";
                 if (tg.N("iphase") != TG_IPH_STURN) tg["dm_crew"] = "";
             }
@@ -880,6 +898,7 @@ namespace KalsCoproc
                     tg["below_emep_run"] = 0;
                 }
                 tg["ohalrt"] = (tg.N("eow") < tg.N("emoh") && tg.B("strt_avail") && g.N("psha") > TG_PSOHAL && g.N("rpred") > TG_RMOH);
+                tg["ohalrt_cue"] = taemg_ohalrt_cue(tg, g);
                 if (tg.B("ohalrt"))
                 {
                     tg["ohalrt_cyc"] = Inc(tg["ohalrt_cyc"]);
@@ -969,6 +988,12 @@ namespace KalsCoproc
             nz_before = nz;
             nz = taemg_midval(nz, qb_nz - TG_NZ_QB_BAND, qb_nz + TG_NZ_QB_BAND);
             tg["bind_qb"] = taemg_bind_of(nz_before, qb_nz - TG_NZ_QB_BAND, qb_nz + TG_NZ_QB_BAND);
+            // the FSSR qbar floor QBMNNZ (T1078; taem_sim QBMN_*): an upper Nz bound, subsonic / transonic, not in the S-turn
+            nz_before = nz;
+            double qmn = taemg_qbmn(st.N("mach"));
+            if (qmn > 0.0 && tg.N("iphase") != TG_IPH_STURN)
+                nz = MIN(nz, TG_QBMN_G1 * (tg.N("qbarf") - qmn) + TG_QBMN_G2 * tg.N("qbd"));
+            tg["bind_qmn"] = nz < nz_before ? 1 : 0;
             nz_before = nz;
             string zwhy;
             bool za = taemg_zoom_active(tg, st, nz, out zwhy);
@@ -1091,12 +1116,33 @@ namespace KalsCoproc
             tg["philimit"] = philimit;
             tg["phic_at"] = taemg_midval(tg.N("phic"), -philimit, philimit);
             if (tg.N("iphase") == TG_IPH_STURN && TG_STN_NZ_SCHED)
-            {   // the S-turn as a brake: the bank that holds the normal law's vertical lift at the scheduled load
+            {   // the S-turn as a brake: the bank that holds the normal law's vertical lift at the load the vehicle
+                // makes (taemg_stn_nz_flown), never shallower than the real S-turn's (philimit)
                 double vz = st.N("costh") + tg.N("nzc") * COS(philimit);
-                double c = MAX(MIN(vz / taemg_stn_nz(tg), 1.0), COS(TG_STN_PHI_MAX));
-                tg["phic_at"] = tg.N("ysturn") * ARCCOS(c);
+                double c = MAX(MIN(vz / taemg_stn_nz_flown(tg, vz), 1.0), COS(TG_STN_PHI_MAX));
+                tg["phic_at"] = tg.N("ysturn") * MAX(ARCCOS(c), philimit);
             }
+            else tg["stn_nzf"] = TG_STN_NZF_OFF;
             return tg.N("phic_at");
+        }
+
+        // the FSSR qbar floor QBMNNZ at the reference weight, Pa; 0 = none (Mach >= TG_QBMN_M2) (taem_sim qbmn_of, T1078)
+        public double taemg_qbmn(double mach)
+        {
+            if (mach >= TG_QBMN_M2) return 0.0;
+            return taemg_midval(TG_QBMN_WT1 + TG_QBMN_SL1 * (mach - TG_QBMN_M1), TG_QBMN_WT2, TG_QBMN_WT1);
+        }
+
+        // the S-turn brake's bank load, g: taemg_stn_nz, no more than the load the vehicle makes (nz_meas through the
+        // TG_STN_NZM_K filter, tg stn_nzf) and never under vz; no nz_meas yet: taemg_stn_nz
+        public double taemg_stn_nz_flown(Lex tg, double vz)
+        {
+            double nzs = taemg_stn_nz(tg);
+            if (!tg.Has("nz_meas")) return nzs;
+            double nzm = tg.N("nz_meas");
+            if (tg.N("stn_nzf") <= TG_STN_NZF_OFF) tg["stn_nzf"] = nzm;
+            else tg["stn_nzf"] = tg.N("stn_nzf") + TG_STN_NZM_K * (nzm - tg.N("stn_nzf"));
+            return MAX(MIN(nzs, MAX(tg.N("stn_nzf"), vz)), 1e-3);
         }
 
         // the S-turn's total load, g: 1 at EST, TG_STN_NZ_MAX at TG_STN_NZ_DE above it
@@ -1208,6 +1254,7 @@ namespace KalsCoproc
             taemg_probe(tg, st, g);
             tg["mep"] = tg.N("eow") < tg.N("emep") && tg.B("nep") && tg.B("mep_avail");
             tg["ohalrt"] = tg.N("eow") < tg.N("emoh") && tg.B("strt_avail") && g.N("psha") > TG_PSOHAL && g.N("rpred") > TG_RMOH;
+            tg["ohalrt_cue"] = taemg_ohalrt_cue(tg, g);
             res["ev"] = "";
             res["req"] = "";
             if (tg.S("dm_crew") != "")

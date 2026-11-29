@@ -38,7 +38,7 @@ namespace KalsCoproc
             AL_TAU_TD, AL_TAU_TD1, AL_TAU_TD2, AL_TQ_LAT, AL_T_Q, AL_V_LIMIT, AL_X_AIM_PT,
             AL_Y_CAP, AL_Y_INLIM, AL_Y_LIMIT, AL_KT, AL_FSGS_C4_FADE,
             AL_ORB_MASS, AL_TDV_H_OFF, AL_TDV_K, AL_TDV_KI, AL_TD_KEAS_TARGET, AL_TD_KEAS_TARGET_SF, AL_TD_KEAS_FLOOR_SF,
-            AL_SB_SENSE_KNEE, AL_SB_SENSE_K, AL_SB_OGS_0;
+            AL_SB_SENSE_KNEE, AL_SB_SENSE_K, AL_SB_OGS_0, AL_RETRACT_SETTLE_S, AL_SB_OGS_MEAN;
         public bool AL_FF_SB_RETRACT, AL_RCO_ENABLE,
             AL_RETRACT_SB_TERM, AL_TDV_ON;
         public double[] AL_A_DR_WT, AL_B_DR_WT, AL_GAMMA_REF_1, AL_H_SBR_TABLE, AL_SB_MAX_TD, AL_SIGMA,
@@ -371,6 +371,8 @@ namespace KalsCoproc
                 ag["tdv_i"] = 0.0;
                 ag["tdv_e"] = 0.0;
                 ag["dsbc_ret"] = AL_SB_REF;
+                ag["t_lo"] = 1.0e6;
+                ag["ret_unsettled"] = false;
                 ag["sbc_init"] = true;
             }
             if (!ag.B("wowlon"))
@@ -388,6 +390,7 @@ namespace KalsCoproc
                 ag["delta_sbi"] = ag.N("delta_sbi") + del_int * AL_DT;
                 ag["dsbc_al"] = delta_sbe + ag.N("delta_sbi") + AL_SB_REF;
                 ag["delta_sbe"] = delta_sbe;
+                ag["t_lo"] = ag.N("dsbc_al") <= 0.0 ? 0.0 : ag.N("t_lo") + AL_DT;     // al_sim RETRACT_SETTLE_S
             }
             bool retract = false;
             if (h < AL_H_SBR_TABLE[0] && ag.N("sb_mode") == 1)
@@ -395,7 +398,9 @@ namespace KalsCoproc
                 ag["dsbc_ogs"] = ag["dsbc_al"];
                 ag["hud_sb_retract"] = true;
                 ag["dr_wt"] = AL_A_DR_WT[i] + AL_B_DR_WT[i] * LN(ag.N("mass")) + ag.N("dr_wt_hv");
-                ag["dr_v_error"] = AL_S_DR_VEL * ag.N("v_err_filt");
+                ag["ret_unsettled"] = AL_RETRACT_SETTLE_S > 0.0 && ag.N("t_lo") < AL_RETRACT_SETTLE_S;
+                // an unsettled loop: only the slow side of the unfiltered error (the filtered one carries the hand-over)
+                ag["dr_v_error"] = ag.B("ret_unsettled") ? AL_S_DR_VEL * Math.Min(0.0, ag.N("v_error")) : AL_S_DR_VEL * ag.N("v_err_filt");
                 ag["sb_lim"] = AL_SB_MAX_RET;
                 retract = true;
             }
@@ -416,7 +421,8 @@ namespace KalsCoproc
                 double dr_dh = AL_S_DR_DH * d_h + AL_K_DR_DH;
                 double dr_wind = AL_S_DR_WIND * ag.N("v_wind_filt");
                 ag["dr_total"] = (ag.N("dr_wt") + ag.N("dr_v_error") + dr_dh + dr_wind + ag.N("dr_ci_xo") + ag.N("dr_srw"));
-                if (AL_RETRACT_SB_TERM) ag["dr_total"] = ag.N("dr_total") + AL_S_DR_SB * (alg_sb_sense(ag.N("dsbc_ogs"), ag.N("mass")) - AL_SB_REF);
+                if (AL_RETRACT_SB_TERM)
+                    ag["dr_total"] = ag.N("dr_total") + AL_S_DR_SB * ((ag.B("ret_unsettled") ? alg_sb_knee(AL_SB_OGS_MEAN) : alg_sb_sense(ag.N("dsbc_ogs"), ag.N("mass"))) - AL_SB_REF);
                 ag["d_h"] = d_h;
                 ag["dsbc_al"] = alg_alimit(AL_S_SB_DR[i] * ag.N("dr_total") + AL_K_SB_DR, 0.0, ag.N("sb_lim"));
                 ag["dsbc_ret"] = ag["dsbc_al"];         // TDV's base

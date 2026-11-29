@@ -84,12 +84,13 @@
 //  held in the bay: the same vessel) is LATCHED: the arm does not move until it is free. RELEASE undocks (larUndockEv as
 //  the fallback) and flies larLineTick back LAR_REL_D along the boresight at VERNIER, the attitude held.
 //  THE END EFFECTOR CAMERA: arm.ks's EE CAM snaps the flight camera (kOS StockCamera 0.3.1's FREECAMERA) to the end effector's view.
-//  larCamPose is the camera's pose from the LEE's part origin and FACING: the eye LAR_CAM_D along its FORE (at the docking
-//  node), looking along the boresight with the LEE's TOP up, so its right is VCRS(up, forward) = the LEE's STAR (a Unity
+//  larCamPose is the camera's pose from the LEE's part origin and FACING: the eye where the model's own camera is (T923:
+//  LAR_CAM_D along its FORE, LAR_CAM_T along its TOP, the ht_C1_LEE.mu cameraTransform), looking along the boresight
+//  (the model's camera is parallel to it) with its up = -TOP (T1110: the eye's side of the axis, the end effector at the BOTTOM), so its right is VCRS(up, forward) = -STAR (a Unity
 //  camera's right is Cross(up, forward), as a FACING's STARVECTOR is). That is the END EFF frame's view (larCmdAxes): the
-//  THC's H moves the node into the picture, L to its right, I up; the RHC's pitch up tips the view up, yaw right swings it
-//  right, roll right tilts its top to the right; and GRAPPLE's page (larGrpRel's RANGE / RIGHT / UP) is the fixture's
-//  place in the picture (larCamSee, the eye being the node). The addon keeps the pose in the anchor part's own space, so
+//  THC's H moves the node into the picture, L to its left, I down (T1110: the picture rolled 180 deg); the RHC turns the view
+//  as before, seen rolled (pitch up tips it down, yaw right swings it left), roll right tilts its top to the right; and GRAPPLE's page (larGrpRel's RANGE / RIGHT / UP) is the fixture's
+//  place from the LEE's STAR / TOP (since T1110 the picture's RIGHT / UP are their negatives; larCamSee, the eye being the camera, a little off the node). The addon keeps the pose in the anchor part's own space, so
 //  with the LEE as the anchor the view rides the end effector as the arm moves; nothing is set again each tick.
 //  OPR CMD AND THE ORB LD / PL FRAMES: the RMS's four MAN AUG frames.
 //  ORB UNL and END EFF resolve at the node; ORB LD (the orbiter's axes, the aft-station view) and PL (the payload's axes)
@@ -111,7 +112,21 @@
 // ============================================================================
 
 GLOBAL LAR_NODE_D IS 0.33.                  // m: the LEE's docking node beyond its part origin, along its FORE
-GLOBAL LAR_CAM_D IS 0.30.                   // m: the end effector camera's eye beyond the LEE's part origin, along its FORE. The model's dockingNode transform (the snare's face) is at 0.317 (ht_C1_LEE.mu), LAR_NODE_D 0.33 (the IK's fitted node) put the eye 1.3 cm in front of it; 0.30 = just inside the face
+// T923: the end effector camera sits where the model's own camera is: ht_C1_LEE.mu's cameraTransform (the ModuleNeptuneCamera
+// "End Effector" camera of htC1LEE.cfg), a child of the model root at local (0, 0.08383, 0.15974), its forward = the model +Y =
+// the docking node's axis (the boresight: dockingNode is at (0, 0.31679, 0), forward +Y). In the LEE's kOS FACING (fore = the
+// model +Y, top = the model -Z, star = the model +X): 0.0838 m along the FORE and 0.1597 m along the -TOP (below the
+// axis; the model's own camera roll is 180 deg from the LEE's TOP, kept TOP up before T1110 so the END EFF stick frame still reads
+// as the picture), no STAR offset (-8e-10). It was the point 0.30 m along the FORE on the axis, inside the snare face (0.317).
+GLOBAL LAR_CAM_D IS 0.0838.                 // m: the end effector camera's eye beyond the LEE's part origin, along its FORE
+GLOBAL LAR_CAM_T IS -0.1597.                // m: and along its TOP (negative = toward the model's +Z, off the axis)
+// T1127 (the owner 11-22: "The end effector looks clipped"): the eye is OUTSIDE the LEE's mesh (0.0046 m ahead of the camera lens
+// face, the housing 0.065 .. 0.19 m below it), but KSP's flight camera clips everything nearer than 0.21 m (SAIL's camdump:
+// camera00DefaultNearClipPlane 0.210) and every pixel of the LEE in the picture is nearer (the nearest, along the boresight:
+// 0.082 m at a 70 deg FOV, 0.100 m at the stock 60 deg; the dev tools), so only the far rim was
+// drawn. The near clip held while the view is on (ADDONS:KALS:EENEAR, EeCross.cs; kOS StockCamera has no near-clip suffix);
+// the FOV stays the stock one. It must stay below 0.08 (the model's own camera has 0.01); arm_cam_selftest checks it.
+GLOBAL LAR_CAM_NEAR IS 0.03.                // m: the EE CAM's near clip plane (stock 0.21 m)
 GLOBAL LAR_D2R IS 3.14159265358979 / 180.
 GLOBAL LAR_F_TARGET IS "target angle".      // the commanded angle, deg: read and written (the only angle field that works)
 GLOBAL LAR_F_LOCK IS "locked".
@@ -1216,7 +1231,9 @@ FUNCTION larCamPose {                        // the end effector camera from the
     PARAMETER pE, s, t, f.                   // LIST(eye, forward, up, right); up the TOP made square to the boresight,
     LOCAL fw IS f:NORMALIZED.                // right VCRS(up, forward): the camera's own right (the STAR of a square frame)
     LOCAL uv IS (t - fw * VDOT(t, fw)):NORMALIZED.
-    RETURN LIST(pE + fw * LAR_CAM_D, fw, uv, VCRS(uv, fw)).
+    LOCAL cu IS uv.
+    IF LAR_CAM_T < 0 { SET cu TO -uv. }   // T1110: the eye's side of the axis is up, so the end effector shows at the bottom
+    RETURN LIST(pE + fw * LAR_CAM_D + uv * LAR_CAM_T, fw, cu, VCRS(cu, fw)).
 }
 FUNCTION larCamSee {                         // the point pt as the camera cp (larCamPose's) sees it: V(right, up, ahead), m
     PARAMETER cp, pt.
