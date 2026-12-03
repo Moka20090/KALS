@@ -60,7 +60,7 @@ Versions are read from each mod's own version file in the install KAL/S is flown
 | Kerbal Konstructs | 1.12.3 | Runways and sites | [Kerbal Konstructs releases](https://github.com/KSP-RO/Kerbal-Konstructs/releases) |
 | Kerbin Side Remastered | 1.0.1 | The landing runways KALS_Sites places | [SpaceDock](https://spacedock.info/mod/1823/Kerbin%20Side%20Remastered) |
 | Tundra Space Center | 2.0.2 | Pad 39B | [KSP forum thread](https://forum.kerbalspaceprogram.com/index.php?/topic/174368-143-tundras-space-center) |
-| Katniss Cape Canaveral | | The KSC launch site | [Katniss Cape Canaveral](https://github.com/Katniss218/KatnisssCapeCanaveral) |
+| Katniss Cape Canaveral (Sol Quarter port) | | The KSC launch site | [Katniss Cape Canaveral for Sol Quarter](https://github.com/Truthfulll/KatnisssCapeCanaveral-KSRSS) |
 | PhotonCorp | | RSRB-4 boosters (launch craft) | [Photon Corp forum thread](https://forum.kerbalspaceprogram.com/topic/195598-wip-photon-corp-stockalike-orbital-atk-mod) |
 | ORANGES | | The external tank (launch craft) | [ORANGES](https://github.com/EStreetRockets/ORANGES) |
 | Modular Launch Pads | 2.9.1 | The pad (launch craft) | CKAN: `ModularLaunchPads` |
