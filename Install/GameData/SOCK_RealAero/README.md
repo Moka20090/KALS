@@ -1,4 +1,4 @@
-# SOCK RealAero 1.3
+# SOCK RealAero 1.3.1
 
 ModuleManager patches and a plugin that bring the Benjee10 Shuttle Orbiter Construction Kit (SOCK)
 orbiter's aerodynamics, heat shielding and landing gear closer to the real Space Shuttle Orbiter.
@@ -56,6 +56,10 @@ are fitted to:
 Each correction can be switched off in 7_far_trim.cfg (or by removing its node from far_trim.cfg). Without
 FAR, 6_far.cfg, 7_far_trim.cfg and far_trim.cfg do nothing.
 
+FAR also recomputes the mass of the orbiter's wings, elevons, body flap and rudder from their wing area, which makes
+the orbiter 1.07 t heavier than in the stock game. Patches/far_wingmass.cfg gives those five parts the mass their
+part files give, the stock game's. Delete that one file to leave FAR's mass as it is. Without FAR it does nothing.
+
 ## With Firefly
 
 With Firefly installed, Plugins/SockRealAero.dll gives the orbiter one continuous re-entry envelope: the
@@ -81,6 +85,7 @@ and its scale field sets the share of the correction (1.0 = all).
 - Patches/6_far.cfg: FAR only: the wing, elevon, body flap and fin geometry for FAR's wing model, and the drag chute's size.
 - Patches/7_far_trim.cfg: FAR only: adds the SockFarTrim module to the orbiter's mid fuselage.
 - Patches/far_trim.cfg: FAR only: SockFarTrim's tables.
+- Patches/far_wingmass.cfg: FAR only: the orbiter's wings, elevons, body flap and rudder keep the stock game's mass. Delete it to turn that off.
 - Patches/8_firefly.cfg: Firefly only: the settings of the orbiter's re-entry envelope.
 - Patches/9_pitch_fix.cfg: Stock aerodynamics only: the SockPitchFix module and its table.
 - Patches/10_elevon_curve.cfg: Stock aerodynamics only: the elevons' lift and drag curves continued past 50 deg of local AoA (the sin^2 law), so the aileron and the elevator keep their power with the elevons trimmed nose-down at high alpha.
@@ -106,6 +111,7 @@ and its scale field sets the share of the correction (1.0 = all).
 - With Firefly installed, gives the orbiter one continuous re-entry plasma envelope instead of one per part.
 - With FAR installed, switches the stock aerodynamics patches off, gives FAR the orbiter's surface geometry and makes the orbiter fly like the stock-aero orbiter (SockFarTrim).
 - With FAR installed, the drag chute opens to stock's size (19.2 m2; SockFarChute keeps 6_far.cfg's diameters, which FAR's own chute code would replace with 1.7 / 0.5 m).
+- With FAR installed, keeps the orbiter's wings, elevons, body flap and rudder at the stock game's mass (far_wingmass.cfg); without it FAR makes the orbiter 1.07 t heavier.
 - Optionally corrects the stock orbiter's hypersonic pitch trim (SockPitchFix).
 
 ## Credits

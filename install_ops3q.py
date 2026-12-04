@@ -16,6 +16,15 @@ was called SOCK until v0.22). Double-click INSTALL.bat (beside this file), with 
      list of what it keeps and leaves (the full list in KALS_install_plan.txt, beside this file), and asks.
      Then copies Install\GameData and Install\Ships into it. Every file it replaces or removes is kept first in
      KALS_backup\<date-time>\ (in the KSP folder); a file already the same is left alone.
+     It also asks once whether to level the Bermuda 10 shoreline (5 files in GameData\KALS_Sites: the two map decals
+     KK_MapDecal_BermudaApproach1 / 2, KALS_BDA10_NearField.cfg, KALS_BDA10_ApproachScatter.cfg and
+      PluginData\bda10_scatter_mask.dds). Enter = yes. Your answer is written into KALS_install.txt and kept on every
+     later upgrade; run INSTALL.bat again to change it. The rest of KALS_Sites (runways, group centres) is installed either way.
+     Answer no and those 5 files are left out (taken out again on an upgrade, never put back behind your back).
+     With FAR installed it asks one more thing: whether the orbiter should weigh what it weighs under the stock aerodynamics.
+     FAR otherwise makes its wings, elevons, body flap and rudder 1.07 t heavier. The fix is one file, far_wingmass.cfg in
+     GameData\SOCK_RealAero\Patches. Enter = yes; the answer is kept the same way; no leaves that one file out (taken out again on
+     an upgrade). Without FAR it is not asked: the file follows your last answer (yes at first) and does nothing.
      Upgrading, it also removes the files an earlier release installed that this one no longer has -- only those, and
      only while they are as that release shipped them -- and makes GameData\KALS_Coproc, SOCK_RealAero, KALS_RealAscent,
      KALS_kOS and KALS_Sites exactly this release's. It empties their SOCK names of v0.1 - v0.22 (GameData\SockCoproc,
@@ -50,6 +59,10 @@ was called SOCK until v0.22). Double-click INSTALL.bat (beside this file), with 
     INSTALL.bat --no-setup          skip step 6
     INSTALL.bat --craft none        the craft without asking (step 4): all, none, or names: --craft "Columbia STS-1,
                                     Atlantis Late" (--yes alone installs them all)
+    INSTALL.bat --bda-level         level the Bermuda 10 shoreline without asking (--yes alone keeps your last answer, else yes)
+    INSTALL.bat --no-bda-level      do not install the Bermuda 10 shoreline levelling (removes it when it is there)
+    INSTALL.bat --far-wingmass      FAR: the orbiter weighs what it does under stock aerodynamics, without asking (--yes alone keeps your last answer, else yes)
+    INSTALL.bat --no-far-wingmass   do not install the FAR orbiter weight fix (removes it when it is there)
     INSTALL.bat --list              list the KSP folders it finds (step 1), change nothing
     INSTALL.bat --fov 40            the HUD CAM field of view (40, 60 or 70) without asking: passed on to Holo HUD's installer
     INSTALL.bat --uninstall         delete what it installed (unless changed since), put back what it replaced and
@@ -70,7 +83,7 @@ import time
 from collections import deque
 from contextlib import redirect_stdout
 
-RELEASE = 'KAL/S v1.0.1'
+RELEASE = 'KAL/S v1.0.2'
 HERE = os.path.dirname(os.path.abspath(__file__))
 SRC = os.path.join(HERE, 'Install')
 KNOWN = os.path.join(HERE, 'known_files.txt')
@@ -457,6 +470,116 @@ def cape_choice(ksp):
         a = ''
     k = int(a) if a.isdigit() and 1 <= int(a) <= len(CAPE_OPTS) else dflt
     return 'on' if k == 2 else 'off'
+
+
+# T1233 (the owner K74, 11-29): THE BERMUDA 10 SHORELINE LEVELLING, one yes / no. The 5 files below (the two terrain decals, the near-field switch
+# that draws them from far out, the Parallax rock-scatter disc and its mask) are the levelling of the BDA runway 10 approach end. Default and Enter = yes.
+# The answer is written into the log's first line (bda-level=yes / no) and kept on every later upgrade; an earlier log (v1.0 / v1.0.1) has none = yes.
+BDA_FILES = ('GameData/KALS_Sites/KK_MapDecal_BermudaApproach1.cfg', 'GameData/KALS_Sites/KK_MapDecal_BermudaApproach2.cfg',
+             'GameData/KALS_Sites/KALS_BDA10_NearField.cfg', 'GameData/KALS_Sites/KALS_BDA10_ApproachScatter.cfg',
+             'GameData/KALS_Sites/PluginData/bda10_scatter_mask.dds')
+BDA_LOG = re.compile(r'bda-level=(yes|no)\b')
+BDA_OFF = 'the Bermuda 10 shoreline levelling is off'
+
+
+def bda_remembered(ksp):
+    """'yes' / 'no' as the last install wrote it into the first line of the log, or None (no log, or an earlier release's)."""
+    p = log_path(ksp)
+    if p is None:
+        return None
+    try:
+        with open(p, encoding='utf-8') as f:
+            m = BDA_LOG.search(f.readline())
+    except OSError:
+        return None
+    return m.group(1) if m else None
+
+
+def bda_choice(ksp, files):
+    """T1233: 'yes' / 'no' for the Bermuda 10 shoreline levelling, or None when this package does not hold the 5 files. --bda-level / --no-bda-level choose
+    without asking; --yes keeps the last answer (yes when there is none); otherwise asked, Enter = the last answer (yes when there is none)."""
+    if not all(rel in files for rel in BDA_FILES):
+        return None
+    yes, no = '--bda-level' in ARGS, '--no-bda-level' in ARGS
+    if yes and no:
+        sys.exit('--bda-level and --no-bda-level cannot be used together. Nothing installed.')
+    if yes or no:
+        return 'yes' if yes else 'no'
+    last = bda_remembered(ksp)
+    dflt = last or 'yes'
+    if YES:
+        return dflt
+    if last == 'no':
+        print('Last time you said no to the Bermuda 10 shoreline levelling.')
+    print('Level the Bermuda 10 shoreline? Recommended: without it a low approach to Bermuda runway 10 (mostly after an abort) can hit the shoreline mound or rocks.')
+    print('You can change this later by running INSTALL.bat again.')
+    try:
+        a = input('Level it? %s: ' % ('[y/N]' if dflt == 'no' else '[Y/n]')).strip().lower()
+    except EOFError:
+        a = ''
+    if a in ('y', 'yes'):
+        return 'yes'
+    if a in ('n', 'no'):
+        return 'no'
+    return dflt
+
+
+# T1255 (the owner K160, 12-03): THE FAR ORBITER WEIGHT, one yes / no. SOCK_RealAero's far_wingmass.cfg gives the orbiter's wings, elevons, body flap and rudder the
+# mass of their part files; without it FAR makes the orbiter 1.07 t heavier than in the stock game. It does nothing without FAR. Default and Enter = yes.
+# Asked only when FAR is in this KSP folder. The answer is written into the log's first line (far-wingmass=yes / no) and kept on every later upgrade.
+FARWM_FILE = 'GameData/SOCK_RealAero/Patches/far_wingmass.cfg'
+FARWM_LOG = re.compile(r'far-wingmass=(yes|no)\b')
+FARWM_OFF = 'the FAR orbiter weight fix is off'
+
+
+def far_here(ksp):
+    return os.path.isdir(native(ksp, 'GameData/FerramAerospaceResearch'))
+
+
+def farwm_remembered(ksp):
+    """'yes' / 'no' as the last install wrote it into the first line of the log, or None (no log, or an earlier release's)."""
+    p = log_path(ksp)
+    if p is None:
+        return None
+    try:
+        with open(p, encoding='utf-8') as f:
+            m = FARWM_LOG.search(f.readline())
+    except OSError:
+        return None
+    return m.group(1) if m else None
+
+
+def farwm_choice(ksp, files):
+    """T1255: (answer, said) for the FAR orbiter weight fix. answer = 'yes' / 'no', or None when this package does not hold the file; said = True when the player
+    chose it (a flag, or the question), so it is written to the log. --far-wingmass / --no-far-wingmass choose without asking; --yes keeps the last answer
+    (yes when there is none); with no FAR in the folder nothing is asked either: the file follows the last answer (yes at first) and does nothing."""
+    if FARWM_FILE not in files:
+        return None, False
+    yes, no = '--far-wingmass' in ARGS, '--no-far-wingmass' in ARGS
+    if yes and no:
+        sys.exit('--far-wingmass and --no-far-wingmass cannot be used together. Nothing installed.')
+    if yes or no:
+        return ('yes' if yes else 'no'), True
+    last = farwm_remembered(ksp)
+    dflt = last or 'yes'
+    if YES:
+        return dflt, far_here(ksp)
+    if not far_here(ksp):
+        return dflt, False
+    if last == 'no':
+        print('Last time you said no to the FAR orbiter weight fix.')
+    print("FAR is installed. Keep the orbiter at the same weight as in the stock game? Recommended: without it FAR makes the orbiter's wings, elevons,")
+    print('body flap and rudder 1.07 t heavier than in the stock game, and KAL/S is tuned for the stock weight. Only the orbiter is touched.')
+    print('You can change this later by running INSTALL.bat again.')
+    try:
+        a = input('Keep the stock weight? %s: ' % ('[y/N]' if dflt == 'no' else '[Y/n]')).strip().lower()
+    except EOFError:
+        a = ''
+    if a in ('y', 'yes'):
+        return 'yes', True
+    if a in ('n', 'no'):
+        return 'no', True
+    return dflt, True
 
 
 def craft_choice(files):
@@ -1272,6 +1395,14 @@ def install(ksp):
     cape_on = cape == 'on' or (cape is None and cape_was)
     if not cape_on:
         files = [rel for rel in files if rel not in CAPE_FILES]   # off: none of the 5 (an earlier install's are removed below)
+    bda = bda_choice(ksp, files)                         # T1233: asked before the compare, like the craft and the Cape
+    bda_log = bda or bda_remembered(ksp)                 # for the log's first line (read now: the log is rewritten below); not offered by this package: the last answer stays
+    if bda == 'no':
+        files = [rel for rel in files if rel not in BDA_FILES]    # off: none of the 5 (an earlier install's are removed below: KALS_Sites is this release's)
+    farwm, farwm_said = farwm_choice(ksp, files)         # T1255: asked (FAR only) before the compare, like the Bermuda one
+    farwm_log = farwm if farwm_said else farwm_remembered(ksp)   # for the log's first line (read now: the log is rewritten below); a silent default is not written
+    if farwm == 'no':
+        files = [rel for rel in files if rel != FARWM_FILE]       # off: the one file (an earlier install's is removed below: SOCK_RealAero is this release's)
     old = read_log(ksp)
     fset = set(files)
     mine = ()                                            # T702: the HUD sets are Holo HUD's (HANDED)
@@ -1280,6 +1411,8 @@ def install(ksp):
                  'field of view. Nothing installed.')
     steps, rsha = plan(ksp, files, old, known, skip)
     steps = [(a, rel, 'the Cape option is off' if a in ('remove', 'restore') and rel in CAPE_FILES else why) for a, rel, why in steps]   # T511
+    steps = [(a, rel, BDA_OFF if a in ('remove', 'restore') and rel in BDA_FILES else why) for a, rel, why in steps]   # T1233
+    steps = [(a, rel, FARWM_OFF if a in ('remove', 'restore') and rel == FARWM_FILE else why) for a, rel, why in steps]   # T1255
     count = {}
     for a, _, _ in steps:
         count[a] = count.get(a, 0) + 1
@@ -1312,6 +1445,10 @@ def install(ksp):
             print('The HUD field of view would be set to %d deg.' % fov)
         if cape is not None:
             print('The Cape would be %s.' % ('the SHIFTED one (the 5 option files)' if cape_on else 'the PUBLISHED one (none of the option files)'))
+        if bda is not None:
+            print('The Bermuda 10 shoreline would be %s (the 5 option files in KALS_Sites).' % ('LEVELLED' if bda == 'yes' else 'LEFT AS IT IS: none of them'))
+        if farwm is not None and (farwm_said or far_here(ksp)):
+            print("The FAR orbiter weight would be %s (far_wingmass.cfg in SOCK_RealAero)." % ('KEPT AT STOCK WEIGHT' if farwm == 'yes' else "LEFT AS FAR MAKES IT: that file is not installed"))
         holo_step(ksp, True, False)
         font_plan()
         return
@@ -1397,10 +1534,15 @@ def install(ksp):
         print('Cape set to %s.' % ('SHIFTED' if cape_on else 'PUBLISHED'))
         if cape_on != cape_was:
             print('A vessel landed near the Cape in an existing save moves with the Cape: use a new save, or one with no vessel there.')
+    if bda is not None:                                  # T1233
+        print('Bermuda 10 shoreline: %s. To change it, run INSTALL.bat again.' % ('LEVELLED' if bda == 'yes' else 'left as it is'))
+    if farwm is not None and (farwm_said or far_here(ksp)):    # T1255
+        print('FAR orbiter weight: %s. To change it, run INSTALL.bat again.' % ('kept at the stock weight' if farwm == 'yes' else "left as FAR makes it"))
     if '--no-setup' not in ARGS:                         # display.txt first: the HUD sets are built for its screen
         one_time(ksp)
     with open(os.path.join(ksp, LOG), 'w', encoding='utf-8') as f:
-        f.write('KAL/S install log (for INSTALL.bat --uninstall); %s, last install %s\n' % (RELEASE, stamp))
+        f.write('KAL/S install log (for INSTALL.bat --uninstall); %s, last install %s%s%s\n'
+                % (RELEASE, stamp, ('; bda-level=' + bda_log) if bda_log else '', ('; far-wingmass=' + farwm_log) if farwm_log else ''))
         f.write(''.join('%-4s %s %s %s\n' % (r[0], r[1], r[2].replace('/', os.sep), rel.replace('/', os.sep))
                         for rel, r in sorted(rows.items())))
     op = os.path.join(ksp, OLD_LOG)

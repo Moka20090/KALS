@@ -6,7 +6,7 @@ Kerbal Avionics Language/Shuttle is a Space Shuttle flight software for Kerbal S
 
 KAL/S flies a complete Shuttle mission on its own. It counts down, climbs to orbit, burns the OMS engines, deorbits, and flies entry, TAEM, approach and landing, and rollout to wheels stop. It also flies every abort on the way up, from a return to launch site to a contingency glide after two or three engine failures. You only start `ops1q` on the pad; it runs the rest. You watch the pages and take over by stick whenever you want to. A failure system can break the orbiter on a schedule or at random.
 
-KAL/S is a suite of kOS programs and libraries, a C# addon to kOS that runs the heavy arithmetic as compiled code, and part patches for the orbiter. It flies the SOCK (Shuttle Orbiter Construction Kit) orbiter in Quarter-Scale RSS Sol. Version 1.0.1.
+KAL/S is a suite of kOS programs and libraries, a C# addon to kOS that runs the heavy arithmetic as compiled code, and part patches for the orbiter. It flies the SOCK (Shuttle Orbiter Construction Kit) orbiter in Quarter-Scale RSS Sol. Version 1.0.2.
 
 Everything you need is in this file. The longer sections are collapsed: click a title to open it. The acronyms are explained in the Glossary under Reference.
 
@@ -36,6 +36,11 @@ KAL/S runs on KSP 1.12.5 with kOS 1.6.0.1 (the version it is built against). Onl
 
 Optional: Ferram Aerospace Research (FAR 0.16.1.2 is what KAL/S is flown with). KAL/S flies under stock aerodynamics or under FAR with the same guidance. There is no separate FAR package: install FAR or not, and run the same `INSTALL.bat`. The part patches follow whatever is installed when KSP starts, and the installer says so when it finds FAR.
 
+With FAR, two files in `GameData/SOCK_RealAero/Patches` matter:
+
+- `far_trim.cfg` makes the orbiter fly under FAR as it does under stock aerodynamics: it adds lift, drag and pitch to FAR's own figures, including a small correction for the landing flare. Do not remove it: without it the orbiter tumbles in the entry (Mach 8 down to Mach 5) under FAR.
+- `far_wingmass.cfg` keeps the orbiter at the weight it has under stock aerodynamics. FAR otherwise makes the wings, elevons, body flap and rudder about 1.07 tonnes (2,360 lb) heavier. The installer asks whether to keep it (see Install). To turn it off by hand, delete that one file with KSP closed.
+
 <details>
 <summary><b>The mod list, versions tested and where to get them</b></summary>
 
@@ -49,7 +54,7 @@ Versions are read from each mod's own version file in the install KAL/S is flown
 | Principia | 2026.10.10.280 | N-body gravity (not on CKAN: install by hand) | [Principia releases](https://github.com/mockingbirdnest/Principia/releases) |
 | Kopernicus | 1.12.1.247 | Loads the planet pack | [Kopernicus releases](https://github.com/Kopernicus/Kopernicus/releases) |
 | Sol (planet pack, Quarter-Scale RSS Sol option) | | The quarter-scale Earth | CKAN: `Sol-Core` |
-| ParallaxContinued | | Its scatter-removal mod clears the shoreline rocks on the Bermuda approach (`KALS_Sites/KALS_BDA10_ApproachScatter.cfg`) | Comes with Sol on CKAN (Sol-Core needs it) |
+| ParallaxContinued | | Its scatter-removal mod clears the shoreline rocks on the Bermuda approach (with the levelling on) (`KALS_Sites/KALS_BDA10_ApproachScatter.cfg`) | Comes with Sol on CKAN (Sol-Core needs it) |
 | B9PartSwitch | 2.18.0 | Used by the orbiter's parts | [B9PartSwitch releases](https://github.com/blowfishpro/B9PartSwitch/releases) |
 | TweakScale Rescaled | 3.3.2.0 | The launch craft carry its scale data (the pad's service masts are saved at a non-default scale). Install the whole download: it has the `TweakScale` folder and a small `999_Scale_Redist.dll` beside it; no other dependency | [TweakScale Rescaled on SpaceDock](https://spacedock.info/mod/3514/TweakScale%20Rescaled); CKAN: `TweakScaleRescaled` (with `TweakScaleRescaled-Redist`) |
 | SOCK (Benjee10 Shuttle Orbiter Construction Kit) | | The orbiter's parts | CKAN: `ShuttleOrbiterConstructionKit` |
@@ -108,10 +113,16 @@ Run `INSTALL.bat` again after a kOS update or a change of screen size. To remove
 |---|---|---|
 | Which craft to install | All (default), none, or a pick by number | `--craft all`, `--craft none`, `--craft "Columbia STS-1, Atlantis Late"` |
 | Which Cape Canaveral | PUBLISHED (Katniss's Cape where Katniss put it, default) or SHIFTED (moved onto Sol's coast with a water fix) | `--cape off`, `--cape on` |
+| Level the Bermuda 10 shoreline | Yes (default) or no. Yes puts in the terrain levelling for the approach to Bermuda runway 10. Without it, a low approach to Bermuda 10 (mostly after an abort) can hit the shoreline mound or rocks | `--bda-level`, `--no-bda-level` |
+| Keep the FAR orbiter at the stock weight | Asked only when FAR is installed. Yes (default) installs `far_wingmass.cfg`, so the orbiter weighs what it does under stock aerodynamics, which KAL/S is tuned for. No leaves it out | `--far-wingmass`, `--no-far-wingmass` |
 
 Other switches: `--dry` (say what it would do and change nothing), `--list`, `--yes` (answer yes to its confirmations), `--no-fonts`, `--no-setup` (skip the one-time setup), `--fov 40|60|70` (the HUD CAM field of view without asking: Holo HUD's installer gets it), `--uninstall`. The HUD's eye position is set in the game (`hud_cal.ks`); `--hud` is refused.
 
 SHIFTED installs five small files of KAL/S's own (a terrain decal, its height map, a ModuleManager patch); Katniss's own files are never changed or copied. It needs Katniss Cape Canaveral, Kopernicus, Kerbal Konstructs and KSCSwitcher. An existing save loads with either answer; a vessel landed near the Cape can move (see Troubleshooting).
+
+The levelling answer is remembered, so an upgrade keeps it (`--yes` asks nothing and keeps your last answer; the first time it is yes). To change it, run `INSTALL.bat` again and answer differently, or use the switch. Answering no leaves the five levelling files out and removes ones an earlier install put in; a copy goes to `KALS_backup`.
+
+The FAR weight answer is remembered the same way. Without FAR in the folder nothing is asked. The file follows your last answer (yes the first time) and does nothing there. Answering no leaves `far_wingmass.cfg` out and removes one an earlier install put in. To change your mind later, run `INSTALL.bat` again, or add or delete that one file by hand.
 
 **Holo HUD and KAL/S know each other** `INSTALL.bat` installs the bundled Holo HUD 1.0.1 first. A newer Holo HUD already in your KSP folder is kept as it is (the bundled one never overwrites a newer one); an older or equal one is brought up to date. `INSTALL.bat --dry` shows which. Installing Holo HUD's own release over KAL/S, or KAL/S over Holo HUD, breaks neither.
 
@@ -127,8 +138,8 @@ SHIFTED installs five small files of KAL/S's own (a terrain decal, its height ma
 | `Ships/Script/` (programs, `lib/`, display backgrounds) | Your KSP folder's `Ships/Script/`, which is kOS's archive |
 | `GameData/KALS_Coproc` | The C# addon, `KalsCoproc.dll` |
 | `GameData/KALS_RealAscent` | Patches for ascent parts (SSME specific impulse, SRBs and their filament-wound cases, tank, payload, SRB separation) |
-| `GameData/SOCK_RealAero` | Patches and `SockRealAero.dll` for the orbiter's aerodynamics, heating, gear, mass balance and drag chute |
-| `GameData/KALS_Sites` | Kerbal Konstructs runways, and the terrain files for the approach to the Bermuda runway BDA10 |
+| `GameData/SOCK_RealAero` | Patches and `SockRealAero.dll` for the orbiter's aerodynamics, heating, gear, mass balance and drag chute (version 1.3.1) |
+| `GameData/KALS_Sites` | Kerbal Konstructs runways, and the terrain files for the approach to the Bermuda runway BDA10 (the levelling is optional: see the install questions) |
 | `GameData/KALS_CW` | Caution and warning tones |
 | `GameData/KALS_kOS` | Lowers the orbiter's kOS part power draw to a fifth, so the programs can run on the fuel cells |
 | `GameData/KALS_BayModels` | The payload bay models (sills, MPM pedestals, latches, handrails, blankets, floodlights, the GAS beam and canister) |
@@ -394,7 +405,18 @@ Press OPS 2 PRO on the lower `ops1q` display (or type `RUN ops2q.`). `ops2q` is 
 | A word item with a list (the BURN source, the DEORB site, TRACK's body and target) | ENT opens a drop-down list. Up and down arrows move in it, ENT picks, left or right arrow or CANCEL closes it with no change |
 | An action word (ARM, EXEC, SOLVE, SAVE, LOAD ...) | ENT presses it |
 
-**The keypad** TYPE replaces the grid with 0 to 9, a minus sign, a decimal point, BKSP (deletes the last character), CANCEL and ENT; CUT OFF stays on the grid. The first character you type replaces the old value. ENT accepts it; `NOT A NUMBER` or `OUT OF RANGE <low>...<high>` says why a value is refused. A time field takes digits only. With the keypad open you can type on the keyboard: digits, the decimal point, the minus sign, the plus key (it removes a minus sign), Backspace, Enter or Space (ENT) and Esc (CANCEL). Every other key does nothing, and the mouse and camera stay free.
+**The keypad** TYPE replaces the grid with a keypad. CUT OFF stays on the grid. The first character you type replaces the old value.
+
+| Key | Does |
+|---|---|
+| 0 to 9 | Types the digit |
+| Minus sign | Types a minus sign |
+| Decimal point | Types a decimal point |
+| BKSP | Deletes the last character |
+| CANCEL | Cancels the entry |
+| ENT | Accepts the value; `NOT A NUMBER` or `OUT OF RANGE <low>...<high>` says why a value is refused |
+
+A time field takes digits only. With the keypad open you can type on the keyboard: digits, the decimal point, the minus sign, the plus key (it removes a minus sign), Backspace, Enter or Space (ENT) and Esc (CANCEL). Every other key does nothing, and the mouse and camera stay free.
 
 | Button of the grid | Does |
 |---|---|
@@ -445,7 +467,7 @@ MNVR EXEC holds one loaded burn and flies it. A burn gets in from three places: 
 | PEG 4 | The deorbit's guidance: it flies to a target point | Only when the burn's coast reaches the entry interface, and not with a sideways dV (DVY). Otherwise `PEG 4: DEORBIT ONLY, USE PEG 7 OR 8` |
 | PEG 8 | A fictional mode: it flies the burn so that its coast meets the flight plan's next point. AIM T+ and MISS show where it aims and how far it would miss | Only for a Principia plan burn or a BRN PLN burn solved by SOLVE (the n-body solve). Picking PEG 8 on any other burn puts GUID back to PEG 7 with `PEG 8: NEEDS FPLN BRN` (a deorbit plan, which has no flight-plan node) or `PEG 8: PRINCIPIA OR N-BODY BURNS ONLY (SOLVE)` |
 
-If the burn's guidance is lost (the SW 02 failure), the page shows PEG 7 with the message `PEG 4 LOST: PEG 7` (or PEG 8), keeps TGO and VGX, VGY and VGZ live, and holds the aim it had. Restarting the software gives the PEG back (`RESTART SW: PEG 4`). This also holds when the loss comes before the burn is loaded. EXEC then flies the burn as PEG 7 on the planned dV and does not refuse.
+If the burn's guidance is lost (the SW 02 failure), the page shows PEG 7 with the message `PEG 4 LOST: PEG 7` (or PEG 8), keeps TGO and VGX, VGY and VGZ live, and keeps steering to the dV still to go, so the burn still corrects for an engine that fails after the loss. Restarting the software gives the PEG back (`RESTART SW: PEG 4`). This also holds when the loss comes before the burn is loaded. EXEC then flies the burn as PEG 7 on the planned dV and does not refuse.
 
 **Flying the burn**
 
@@ -453,9 +475,19 @@ If the burn's guidance is lost (the SW 02 failure), the page shows PEG 7 with th
 |---|---|---|
 | 1 | Load the burn. Check TIG, the dV and the GUID. Press ARM (it turns bright; ARM again disarms) | With TIG less than 5 minutes away, tells you how long the turn to the burn attitude will take. Changing TIG, the dV, GUID or the PEG 4 targets disarms it |
 | 2 | Press EXEC | Refuses with a message if the burn is not armed, has no dV (`NO DV TO BURN`), ignition is too close (`TIG TOO CLOSE`: it needs 60 s, or the time the turn to the burn attitude needs if that is longer), both OMS engines are out, or the orbit DAP is not available |
-| 3 | Nothing | Runs the sequence with the window up: time-warps to TIG minus 5 minutes (if TIG is further away); closes the payload bay doors (only for a deorbit burn or an AOA OMS-2: any other burn leaves them as they are); unlocks the OMS gimbals; puts the RCS on and the control point on the OMS; turns to the burn attitude (at the page's RATE, at least 2 degrees a second) and nulls the rate; warps to TIG minus 20 seconds and settles. At TIG it lights the engines, guides along the velocity to go and tapers the throttle to the cutoff. Then it puts the control point back on the forward cockpit, gives the attitude back to the DAP (the RCS on, the SAS off, holding the attitude it has at the cutoff), and shows the RCS TRIM |
+| 3 | Nothing | Runs the sequence with the window up (see below) |
 | 4 | Press EXEC again to burn anyway | If the attitude error is more than 2 degrees at TIG, the ignition waits (`OMS ATT ERR > 2 DEG - EXEC HELD`) and TIG slips with the clock |
 | 5 | CUT OFF to end the burn at once | `CUT OFF BY CREW` with the dV left; before ignition it stops the sequence (`SEQUENCE STOPPED BEFORE TIG`) |
+
+**What step 3 runs**
+
+1. Warps to TIG minus 5 minutes (if TIG is further away).
+2. Closes the payload bay doors (a deorbit burn or an AOA's OMS-2 only; any other burn leaves them as they are).
+3. Unlocks the OMS gimbals, puts the RCS on and the control point on the OMS.
+4. Turns to the burn attitude (at the page's RATE, at least 2 degrees a second) and nulls the rate.
+5. Warps to TIG minus 20 seconds and settles.
+6. At TIG lights the engines, guides along the velocity to go and tapers the throttle to the cutoff.
+7. Puts the control point back on the forward cockpit and gives the attitude back to the DAP (RCS on, SAS off, holding the attitude it has at the cutoff), then shows the RCS TRIM.
 
 | Burn end | Message |
 |---|---|
@@ -630,9 +662,11 @@ The Canadarm has no program of its own: it runs on `ops2q`'s PDRS CONTROL page. 
 | ROT | RHC (the rotation hand controller turns the end effector) or THC (the translation hand controller does) |
 | PROX OPS | OFF; STKP (null the velocity to a target vessel or docking port, then hold station); CSS (the stick moves the hold point). TRANS: NORM or PULSE. STICK: ARM or ORB. Shows the target's range, range rate and error |
 | Message rows | The arm's own messages and the PROX OPS readout |
-| EE CAM (pad cell) | Puts the flight camera on the end effector, where its own camera is; the end effector shows at the bottom of the picture. Press again to go back. If the program stops with EE CAM on, type `SET ADDONS:CAMERA:FREECAMERA:ENABLED TO FALSE.` and then `ADDONS:KALS:EENEAR(0).` in the terminal to get the normal view back |
+| EE CAM (pad cell) | Puts the flight camera on the end effector, where its own camera is; the end effector shows at the bottom of the picture. Press again to go back |
 | STOP (pad cell) | Ends every mode and hands the hand controllers back |
-| GRAPPLE, CAPTURE | The automatic capture of a payload: dimmed in 1.0.1 and do nothing |
+| GRAPPLE, CAPTURE | The automatic capture of a payload: dimmed in 1.0.2 and do nothing |
+
+If the program stops with EE CAM on, type `SET ADDONS:CAMERA:FREECAMERA:ENABLED TO FALSE.` and then `ADDONS:KALS:EENEAR(0).` in the terminal to get the normal view back.
 
 **Handling a payload by hand** Fly the end effector with MAN AUG or OPR CMD (PROX OPS can hold station beside a target while you line up) until its docking node reaches a grapple fixture, a docking port on the payload. The docking mechanism captures it and LOAD changes from UNL to LD. Every rate is then slower, the heavier the payload. A payload still latched in the bay holds the arm still until RELEASE lets it go.
 
@@ -889,7 +923,7 @@ Each failure has a code (in brackets, as the FAILURES window shows it), a plain 
 | Reaction control jets are off (RCS 01) | The jets of a pod, or of one manifold of a pod, stop | A pod (forward, left or right, all of it) or one manifold (1 to 4) of a pod, or any | Re-open the manifold valves (5 s) |
 | Reaction control thrust is low (RCS 02) | The jets of a pod or manifold deliver less thrust | A pod or a manifold as above, or any; 50 % or 75 % | None |
 | A reaction control propellant leak (RCS 03) | A pod's tank loses propellant | Forward, left, right or any; 1 % or 5 % a minute | Close the manifold (5 s) |
-| A single jet is stuck (RCS 04) | One named jet stays off or stays on | The jet you name (pod, manifold and exhaust direction: F1F to R4R); stuck off or stuck on | Close the manifold (5 s) |
+| A single jet is stuck (RCS 04) | One named jet stays off or stays on; a jet stuck on shows its plume | The jet you name (pod, manifold and exhaust direction: F1F to R4R); stuck off or stuck on | Close the manifold (5 s) |
 | A control surface is frozen (FCS 01) | One surface stays where it is | Elevon 1 to 4, body flap, left or right rudder half, or any | None |
 | A computer fails for good (DPS 01) | One general purpose computer (GPC) is lost | G1 to G5 or any | None |
 | A computer has a momentary fault (DPS 02) | A GPC drops out for a while | G1 to G5 or any | Restart it (65 s) |
@@ -898,7 +932,7 @@ Each failure has a code (in brackets, as the FAILURES window shows it), a plain 
 | The redundant set splits in two (DPS 04) | Two pairs of GPCs disagree | The 2-2 split | Pick the pair (3 s) |
 | A software pass fails (DPS 05) | The primary software fails on every GPC that runs it | G1 to G4 | BFS ENGAGE until the primary software loads again by itself in orbit (20 s) |
 | The autopilot is lost (SW 01) | The automatic control of an axis stops and only the stick flies it | Ascent, orbit or entry | Restart the software (10 s) |
-| Guidance is lost (SW 02) | The guidance stops giving commands and its readings show `----`. In an orbit burn the burn keeps its aim and flies on in PEG 7 (the dV count), and the page says so | Ascent, an orbit burn, entry, TAEM, approach and landing, or the entry alpha modulation | Restart the software (10 s) |
+| Guidance is lost (SW 02) | The guidance stops giving commands and its readings show `----`. In an orbit burn the burn keeps steering to the dV still to go and flies on in PEG 7 (the dV count), and the page says so | Ascent, an orbit burn, entry, TAEM, approach and landing, or the entry alpha modulation | Restart the software (10 s) |
 | A display fails (SW 03) | One page freezes or goes blank | A page; frozen or blank | Select the page again (2 s) |
 
 </details>
@@ -982,7 +1016,7 @@ Once latched the screen reads `SIMSUP ACTIVE`. The rows are discarded and SCHEDU
 | CKAN installed kOS StockCamera 0.2 | Uninstall it, then run KAL/S's `INSTALL.bat` (it installs StockCamera 0.3.1 with Holo HUD) |
 | A vessel landed near the Cape moved when you changed the Cape answer | Start a new save for a clean pad |
 | The ascent program refuses to fly | It checks the planet's constants and flies only in Quarter-Scale RSS Sol |
-| Frame rate drops | The `ops2q` windows, the TAEM HORIZ SIT display and the opening of the payload bay can lag; a steady 30 frames per second is not promised in 1.0.1 |
+| Frame rate drops | The `ops2q` windows, the TAEM HORIZ SIT display and the opening of the payload bay can lag; a steady 30 frames per second is not promised in 1.0.2 |
 
 </details>
 
@@ -1051,28 +1085,33 @@ A standalone version of the KAL/S HUD is also available as HoloHUD, designed for
 </details>
 
 <details>
-<summary><b>Limitations and known gaps in 1.0.1</b></summary>
+<summary><b>Limitations and known gaps in 1.0.2</b></summary>
 
 - One vehicle, one world: the SOCK orbiter in Quarter-Scale RSS Sol. Only the Quarter scale of Sol is flown; Sol at Real Scale is not supported.
 - Under FAR the same guidance flies; FAR support is newer than stock support. Under FAR the body flap's hypersonic behaviour is not corrected.
 - Bermuda after an abort that arrives slow (a straight-in one): the orbiter touches down at 200 to 205 KEAS and stops with only 40 to 70 m of runway left under stock (170 to 340 m under FAR). A landing that is not slow is not affected. A straight-in contingency landing at Bermuda has not been flown on every entry yet.
-- Canadarm: the automatic GRAPPLE and CAPTURE are dimmed and do nothing in 1.0.1; handling a payload with the arm by hand works.
+- A second engine failure while the display shows GREEN for Bermuda can leave it showing GREEN even though the orbiter then ends up short of the runway, in stock and in FAR.
+- Canadarm: the automatic GRAPPLE and CAPTURE are dimmed and do nothing in 1.0.2; handling a payload with the arm by hand works.
 - Lag: the `ops2q` windows, HORIZ SIT and the opening of the payload bay can drop the frame rate.
 - The failure system and SIMSUP have too many possible combinations to test, some may have issues.
 - File and script names keep SOCK in a few places (`SOCK_LOG`, `SOCK_RealAero`) because they name Benjee10's mod or patch it.
 - Bay models: the arm's mounting mechanism (MPM) at 30 degrees clips a handrail, the bay blankets do not fold, and the OBSS boom and the starboard pedestals are not modelled yet.
 - Kerbin buildings from the KCP mod (OpenStreetMap buildings) can stand on a runway's approach end, including Bermuda's; a low approach can strike them. KCP has no exclusion setting; the buildings have to be removed from its cache tiles.
 - A joystick or gamepad that is not exactly centred can disturb the automatic steering during an engine-out abort ascent (RTLS, TAL or ATO), where it can make the orbiter tumble, and after MECO until OPS 2. Before the ascent, centre the stick, or unplug the controller or switch it off in your input mod.
-- In FAR, a TAL abort landing with a heavy orbiter touches down slow and flat (about 172 to 174 KEAS, the target is 197). It lands and stops on the runway; on Moron, the shortest TAL runway (1249 m), only 90 to 100 m are left. A fix is planned for 1.0.2.
+- In FAR, a TAL abort landing on Moron, the shortest TAL runway (1249 m), stops shorter than in stock. On the normal path 113 m of runway are left (238 m in stock), and with one engine out 101 m (121 m in stock). The orbiter touches down at 184 to 190 KEAS with a soft sink, then floats below 15 m (about 50 ft) of height and rolls on. This is not new in 1.0.2.
 
-All of these may be resolved or improved in future updates
+These are planned to be fixed or improved in future updates.
 
 </details>
 
 <details>
-<summary><b>The KFSD (the engineering description)</b></summary>
+<summary><b>The KFSD and the KCSD (the engineering descriptions)</b></summary>
 
-KAL/S Functional Subsystem Description (KFSD): the engineering description, with equations, of the KAL/S flight software: guidance for every phase, flight control, the crew's inputs, and the C# addons. The displays, the Canadarm, the failure system and SIMSUP are not described in it. It is not needed to fly. The PDF, `KALS_flight_doc.pdf`, is an asset of each GitHub release, not part of the repository: [the release's assets](https://github.com/Moka20090/KALS/releases).
+KAL/S Functional Subsystem Description (KFSD): the engineering description, with equations, of the KAL/S flight software: guidance for every phase, flight control, the crew's inputs, and the C# addons.
+
+KAL/S Crew Systems Description (KCSD): the description of the crew's side of KAL/S, covering its windows and pages, the HUD, the on-orbit program (OPS 2), the Canadarm, the failure system, SIMSUP and the caution and warning alarms.
+
+Neither is needed to fly. The PDFs, `KALS_flight_doc.pdf` and `KALS_crew_systems_doc.pdf`, are assets of each GitHub release, not part of the repository: [the release's assets](https://github.com/Moka20090/KALS/releases).
 
 </details>
 

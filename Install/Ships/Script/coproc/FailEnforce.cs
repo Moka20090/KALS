@@ -341,6 +341,7 @@ namespace KalsCoproc
             double use = FailLeak.JetUnitsPerS(force, isp, res.info != null ? res.info.density : 0.004) * TimeWarp.fixedDeltaTime;
             Take(e, res, use);
             e.Corrections++;
+            rcs.LitAdd(r, tr, force);                                  // T1244: the plume and thrustForces of this jet (RcsJets.Post); the force above is unchanged
             // At most one line a second per jet (the old LogOnce line changed with every number, ~1 a second of play), and the torque the force makes about the CoM, on the ship's axes
             string lk = e.Code + "|" + e.Target;
             float now = Time.realtimeSinceStartup, last;
@@ -458,6 +459,7 @@ namespace KalsCoproc
             }
             int removed = rcs.Hold(js, off, cap);
             if (removed > 0 && firstOff != null) firstOff.Corrections += removed;
+            rcs.LitBegin();                                           // T1244: the jets JetOn fires below are the ones the picture lights
             foreach (KeyValuePair<FailEntry, RcsJets.Jet> kv in on)
             {
                 if (off.Contains(kv.Value.Tr)) continue;               // a jet whose manifold is closed has no propellant to burn

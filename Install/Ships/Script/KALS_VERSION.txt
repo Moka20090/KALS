@@ -1,3 +1,3 @@
-KAL/S v1.0.1
-commit 5cb028eb
-KalsCoproc.dll md5 e6b79e74200a62e1e5d369f59772839f
+KAL/S v1.0.2
+commit 4bf930ce
+KalsCoproc.dll md5 3cdb4f445db521a3fe485d5d3d00446f

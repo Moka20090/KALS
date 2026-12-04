@@ -34,7 +34,7 @@ namespace KalsCoproc
             AddSuffix("TGCYCLE", new ThreeArgsSuffix<StringValue, Lexicon, Lexicon, ListValue>(TgCycle));
             // each further offload is its own file (KalsAddon.<part>.cs, a partial of this class) that adds its suffixes
             // here; a part left out of the build simply has no suffixes (C# drops an unimplemented partial method's call)
-            RegisterAl(); RegisterFam(); RegisterDap(); RegisterPeg(); RegisterPad(); RegisterAoa(); RegisterDeorbit(); RegisterAd(); RegisterEntry(); RegisterGrtls(); RegisterTd(); RegisterRtls(); RegisterTj(); RegisterEd(); RegisterTraj(); RegisterCape(); RegisterFar(); RegisterYawJet(); RegisterEngInd(); RegisterHoHold(); RegisterGrd(); RegisterHoHud(); RegisterAscCss(); RegisterAscDap(); RegisterRcsDv(); RegisterRw(); RegisterAscHud(); RegisterLever(); RegisterArm(); RegisterKeys(); RegisterPr(); RegisterOd(); RegisterO2Dap(); RegisterRails(); RegisterOmsLine(); RegisterO2Burn(); RegisterSail(); RegisterSnd(); RegisterFail(); RegisterRcsMap(); RegisterPaint(); RegisterWApply(); RegisterHudWin(); RegisterAscMeco(); RegisterProx(); RegisterScreen(); RegisterGuiScale();
+            RegisterAl(); RegisterFam(); RegisterDap(); RegisterPeg(); RegisterPad(); RegisterAoa(); RegisterDeorbit(); RegisterAd(); RegisterEntry(); RegisterGrtls(); RegisterTd(); RegisterRtls(); RegisterTj(); RegisterEd(); RegisterTraj(); RegisterCape(); RegisterFar(); RegisterYawJet(); RegisterEngInd(); RegisterHoHold(); RegisterGrd(); RegisterHoHud(); RegisterAscCss(); RegisterAscDap(); RegisterRcsDv(); RegisterRw(); RegisterAscHud(); RegisterLever(); RegisterArm(); RegisterKeys(); RegisterPr(); RegisterOd(); RegisterO2Dap(); RegisterRails(); RegisterOmsLine(); RegisterO2Burn(); RegisterSail(); RegisterSnd(); RegisterFail(); RegisterRcsMap(); RegisterPaint(); RegisterWApply(); RegisterHudWin(); RegisterAscMeco(); RegisterProx(); RegisterScreen(); RegisterGuiScale(); RegisterDrain();
         }
 
         partial void RegisterAl();     // A/L guidance + the pitch loop (Alg.cs, Fcs.cs)
@@ -84,6 +84,7 @@ namespace KalsCoproc
         partial void RegisterHudWin(); // The HUD window drawn by C#, HWREG / HWMODE / HWDRAW / HWSYNC / HWSHOW / HWSTATE (HudWin.cs, KalsAddon.HudWin.cs)
         partial void RegisterScreen(); // The game's real screen size, SCREEN (KalsAddon.Screen.cs; lib_screen.ks)
         partial void RegisterGuiScale(); // The GUI scale for a smaller screen, GUISCALE / GUINATIVE / GUISTATE (KalsAddon.GuiScale.cs, GuiScale.cs; lib_screen.ks)
+        partial void RegisterDrain();  // the CG dump valves' drain rate written without a throw, SETDRAINRATE (KalsAddon.Drain.cs, DrainCore.cs; ops3q / ops6q setDumpRate)
 
         // ---- the TAEM guidance. TGSETUP(the text of lib/taemg_const.ks, of lib/solq_atm_data.ks) -> TRUE when the
         // constants are read (FALSE: TGERROR says why). TGCYCLE(tg, st, globals) -> "" when the pass ran (tg updated in

@@ -204,6 +204,44 @@ namespace KalsCoproc
             return (!active && ours) ? DutyOn : DutyKeep;
         }
 
+        // T1244: A STUCK-ON JET LOOKS FIRED (RcsJets.Post). The FX power ModuleRCS.FixedUpdate gives a firing jet: force x (1 / thrusterPower) clamped to 0.1 .. 1
+        // (IL-read: Mathf.Clamp(currentThrustForce * thrustForceRecip, 0.1, 1)); a module without a thruster power uses 1.
+        public static float LitPower(float force, float thrusterPower)
+        {
+            float pw = thrusterPower > 0f ? thrusterPower : 1f;
+            float p = force / pw;
+            return p < 0.1f ? 0.1f : (p > 1f ? 1f : p);
+        }
+
+        // T1244: a lit list is only believed while the pass that made it keeps running (a vessel switch / a destroyed FailVessel stops it): fresh = at most
+        // maxAge s of the physics clock old (and not from the future: a scene reload resets Time.fixedTime).
+        public static bool LitFresh(float now, float stamp, float maxAge)
+        {
+            float age = now - stamp;
+            return age >= 0f && age <= maxAge;
+        }
+
+        // T1248: A LIT JET'S FX IS NOT SWITCHED OFF BY THE MODULE'S OWN TICK. ModuleRCS.FixedUpdate calls UpdatePowerFX(false, i, ..) for every jet nobody commanded
+        // (and DeactivateFX when none fires); for the shuttle's ModuleRCSFX that is Part.Effect(name, 0, i), and AudioMultiPooledFX.Play stops + releases the looping
+        // source when the highest volume of its jets is 0: the T1244 postfix then started a NEW source (BorrowAndPlay: clip from the start) EVERY tick. The guard drops the
+        // switch-off of a lit jet (HoldOff) and, for DeactivateFX, switches off only the jets that are not lit (OffIdx).
+        public static bool HoldOff(bool running, bool jetLit)
+        {
+            return !running && jetLit;
+        }
+
+        public static int[] OffIdx(int count, int[] litIdx)
+        {
+            var r = new System.Collections.Generic.List<int>();
+            for (int i = 0; i < count; i++)
+            {
+                bool lit = false;
+                if (litIdx != null) for (int k = 0; k < litIdx.Length; k++) if (litIdx[k] == i) { lit = true; break; }
+                if (!lit) r.Add(i);
+            }
+            return r.ToArray();
+        }
+
         // T1017: PAYLOAD RCS. The orbiter's own RCS parts are its forward and aft fuselage (the rule kOS's o2qPodScan / cwsScan use: the part name holds
         // "forwardfuselage" / "aftfuselage", any case, any separator style: benjee10_shuttle_forwardFuselage, benjee10.shuttle.aftFuselage); every other part with a
         // ModuleRCS on a vessel that has one of them is a payload's (PayloadRcs.cs).

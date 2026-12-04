@@ -78,7 +78,7 @@ FUNCTION o2bnTick {
     IF o2qGmMode <> 0 AND o2qB["eng"]:LENGTH <> o2qGmN { o2qGmSet("ENGINES " + o2qB["eng"]:LENGTH). }
     FOR en IN o2qB["eng"] { SET av TO av + en:FACING:FOREVECTOR * en:AVAILABLETHRUST. }
     IF NOT o2qB["chk"] AND now - o2qB["t0"] > 1 { SET o2qB["chk"] TO TRUE. }
-    LOCAL gdl IS o2qGdLost().                // SW 02 ORBIT BURN: the guidance halts (the count flies on); the edge is logged below
+    LOCAL gdl IS o2qGdLost().                // SW 02 ORBIT BURN: the PEG 4 / 8 re-solve halts (the count flies on, the aim follows its VGO: PEG 7); the edge is logged below
     LOCAL pa IS av.                          // the steering line's fallback (the engines left after the RM, their partner's trim): the part axes
     IF pa:MAG < 0.01 { SET pa TO SHIP:FACING:FOREVECTOR. }
     LOCAL trim IS pa.

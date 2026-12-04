@@ -1570,7 +1570,7 @@ FUNCTION landRun {
     SET LD_VMASS TO AL_VEHICLE_MASS * SHIP:MASS * 1000 / LD_MASS_CAL.   // SHIP:MASS is in tonnes
     LOCAL kdr IS alg_k_dr_srw_sf(ldRwy["name"], ldRwy["slope"], LD_VMASS).   // ldRwy: SW RWY may have changed it
     LOCAL nav IS ldNav(sf, FALSE, 0, ldState()).
-    LOCAL ags IS alg_init(nav, tg["phic_at"], LD_VMASS, TRUE, TRUE, sf, kdr, tg["nzc"], ldRwy["len"]).   // TAEM's NZC: the pitch fader
+    LOCAL ags IS alg_init(nav, tg["phic_at"], LD_VMASS, TRUE, TRUE, sf, kdr, tg["nzc"], ldRwy["len"], alg_sf_is_law(ldRwy["name"], sf)).   // TAEM's NZC: the pitch fader
     LOCAL fc IS LEXICON("trim", tg["nzl_trim"], "alpha_rl", tg["alpha_rl"], "bank", tg["phic_at"],
                         "bank_rate", tg["phic_rate"], "nz_sat", 0, "rl_bind", 0, "nz_err", 0).
     // IGS 2, and IGS 1 above the model mass (AL_HEAVY_FF): the alpha table told the mass; TAEM's trim moves by the

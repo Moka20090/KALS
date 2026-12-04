@@ -40,7 +40,7 @@ namespace KalsCoproc
                 {
                     float t = r.thrustForces[i];
                     Transform x = r.thrusterTransforms[i];
-                    if (t <= 0 || x == null) continue;
+                    if (t <= 0 || x == null || RcsJets.IsLit(r, i)) continue;               // T1244: a stuck-on jet's thrustForces is the picture only; its force is not in this sum (as before)
                     f -= (Vector3d)((r.useZaxis ? x.forward : x.up) * t);
                 }
             }

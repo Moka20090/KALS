@@ -144,10 +144,10 @@ namespace KalsCoproc
         // in: [0] now, [1..3] the engines' axes force sum fv (kN), [4] fs (their scalar thrust), [5..7] av (the available thrust along them, after the RM),
         //     [8..10] SHIP:FACING:FOREVECTOR, [11] SHIP:AVAILABLETHRUST, [12] SHIP:MASS, [13] ol ok (0/1), [14..16] ol f (the measured line, kN),
         //     [17..19] the trim line o2lSteer gave (the fallback pa when the addon is not there), [20] engines left, [21] the crew's cut (0/1),
-        //     [22] guidance lost (0/1)
+        //     [22] guidance lost (0/1): not read since T1114 (the PEG 4 / 8 re-solve is the kOS side's; the aim follows VGO under SW 02 as in any burn)
         public const int IN_N = 23;
         double now;
-        bool olOk, gdl, cutreq;
+        bool olOk, cutreq;
         double[] olF = new double[3], trim = new double[3];
         double fs, shipAvail;
         int engLen;
@@ -160,7 +160,7 @@ namespace KalsCoproc
             fore = new double[] { x[8], x[9], x[10] }; shipAvail = x[11]; ms = x[12];
             olOk = x[13] != 0; olF = new double[] { x[14], x[15], x[16] };
             trim = new double[] { x[17], x[18], x[19] };
-            engLen = (int)Math.Round(x[20]); cutreq = x[21] != 0; gdl = x[22] != 0;
+            engLen = (int)Math.Round(x[20]); cutreq = x[21] != 0;
         }
 
         // the count. Returns 1 when the scalar axis check just fired (the ratio in ScalarRatio), else 0
@@ -211,10 +211,10 @@ namespace KalsCoproc
             if (!Scalar) tl = trim;                                         // o2lSteer(uids, pa): the trim line, or its fallback pa (kOS gave it)
             Tl = Cp(tl);
             if (olOk && !Pchk && now - BurnT0 > 2) { Pchk = true; Events |= E_PCHK; }
-            if (Ffo && !gdl && !Scalar && !Frz) Events |= E_FFO;
+            if (Ffo && !Scalar && !Frz) Events |= E_FFO;
             double frzV = AimFreezeV;
             bool frzM = false;
-            if (FrzMeas && olOk && !gdl && !Scalar && !Frz)
+            if (FrzMeas && olOk && !Scalar && !Frz)
             {
                 if (Ang(olF, Dir()) <= FrzMeasMax) { frzM = true; frzV = FrzMeasV; }
             }
@@ -227,7 +227,7 @@ namespace KalsCoproc
                 if (frzM) { Events |= E_FRZM; AngOl = Ang(olF, DirF); }
                 AngTl = Ang(Tl, DirF);
             }
-            if (!Frz && !gdl) { Events |= E_AIM; AimDir = Cp(Dir()); }
+            if (!Frz) { Events |= E_AIM; AimDir = Cp(Dir()); }
             N++;
             if (why != "") { Events |= E_END; thr = 0; }
             else if (LogTicks > 0 && N % LogTicks == 0) Events |= E_ROW;

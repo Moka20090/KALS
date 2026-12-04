@@ -24,7 +24,19 @@ namespace KalsCoproc
             // The EE CAM cross on (1) / off (0): EeCross.cs draws it while On
             AddSuffix("EECROSS", new OneArgsSuffix<ScalarValue, ScalarValue>(v => { EeCross.On = v.GetIntValue() != 0; return ScalarValue.Create(0); }));
             // T1127: the EE CAM's near clip plane, m, held while the view is on (EeCross.cs, EeNear); 0 = the stock one back. Returns what is asked now
-            AddSuffix("EENEAR", new OneArgsSuffix<ScalarValue, ScalarValue>(v => ScalarValue.Create((double)EeNear.Ask(v.GetDoubleValue()))));
+            // T1232: and the addon drops it when the asking program ends / is broken / the processor reboots (EeNearOwn.cs, SndPop.cs)
+            AddSuffix("EENEAR", new OneArgsSuffix<ScalarValue, ScalarValue>(v => ScalarValue.Create((double)EeNear.Ask(v.GetDoubleValue(), NearOwner()))));
+        }
+
+        // T1232: one pop owner per processor for the EE CAM near clip, made at its first EENEAR (it holds the pop notifyee, which kOS keeps
+        // only by weak reference); kept apart from the sound owner so each one's Stamp is its own
+        KalsSndOwner nearOwn;
+        KalsSndOwner NearOwner()
+        {
+            if (nearOwn != null) return nearOwn;
+            try { if (shared != null && shared.Cpu != null) nearOwn = new KalsSndOwner(shared.Cpu, () => EeNearState.StopOwned(nearOwn)); }
+            catch (Exception) { nearOwn = null; }
+            return nearOwn;
         }
 
         static StringValue Str(string s) { return new StringValue(s ?? ""); }

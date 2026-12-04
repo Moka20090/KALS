@@ -38,7 +38,7 @@ namespace KalsCoproc
             AL_TAU_TD, AL_TAU_TD1, AL_TAU_TD2, AL_TQ_LAT, AL_T_Q, AL_V_LIMIT, AL_X_AIM_PT,
             AL_Y_CAP, AL_Y_INLIM, AL_Y_LIMIT, AL_KT, AL_FSGS_C4_FADE,
             AL_ORB_MASS, AL_TDV_H_OFF, AL_TDV_K, AL_TDV_KI, AL_TD_KEAS_TARGET, AL_TD_KEAS_TARGET_SF, AL_TD_KEAS_FLOOR_SF,
-            AL_SB_SENSE_KNEE, AL_SB_SENSE_K, AL_SB_OGS_0, AL_RETRACT_SETTLE_S, AL_SB_OGS_MEAN;
+            AL_SB_SENSE_KNEE, AL_SB_SENSE_K, AL_SB_OGS_0, AL_RETRACT_SETTLE_S, AL_SB_OGS_MEAN, AL_SF_LAW_I_SHORT_RW, AL_SF_LAW_SB_GAIN, AL_SF_LAW_SB_MAX;
         public bool AL_FF_SB_RETRACT, AL_RCO_ENABLE,
             AL_RETRACT_SB_TERM, AL_TDV_ON;
         public double[] AL_A_DR_WT, AL_B_DR_WT, AL_GAMMA_REF_1, AL_H_SBR_TABLE, AL_SB_MAX_TD, AL_SIGMA,
@@ -422,7 +422,11 @@ namespace KalsCoproc
                 double dr_wind = AL_S_DR_WIND * ag.N("v_wind_filt");
                 ag["dr_total"] = (ag.N("dr_wt") + ag.N("dr_v_error") + dr_dh + dr_wind + ag.N("dr_ci_xo") + ag.N("dr_srw"));
                 if (AL_RETRACT_SB_TERM)
-                    ag["dr_total"] = ag.N("dr_total") + AL_S_DR_SB * ((ag.B("ret_unsettled") ? alg_sb_knee(AL_SB_OGS_MEAN) : alg_sb_sense(ag.N("dsbc_ogs"), ag.N("mass"))) - AL_SB_REF);
+                {
+                    double sbd = (ag.B("ret_unsettled") ? alg_sb_knee(AL_SB_OGS_MEAN) : alg_sb_sense(ag.N("dsbc_ogs"), ag.N("mass"))) - AL_SB_REF;
+                    if (ag.N("i_short_rw") == AL_SF_LAW_I_SHORT_RW) sbd = AL_SF_LAW_SB_GAIN * MIN(MAX(sbd, 0.0), AL_SF_LAW_SB_MAX);      // the slope-law short field reads it bounded
+                    ag["dr_total"] = ag.N("dr_total") + AL_S_DR_SB * sbd;
+                }
                 ag["d_h"] = d_h;
                 ag["dsbc_al"] = alg_alimit(AL_S_SB_DR[i] * ag.N("dr_total") + AL_K_SB_DR, 0.0, ag.N("sb_lim"));
                 ag["dsbc_ret"] = ag["dsbc_al"];         // TDV's base

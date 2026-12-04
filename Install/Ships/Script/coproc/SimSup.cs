@@ -891,9 +891,7 @@ namespace KalsCoproc
                 foreach (F f in l) if ((f.C == "SW 01" || f.C == "SW 02") && !f.Fixing) sw++;
                 if (!hardUp && sw > 1) return "MANUAL FLIGHT (EASY / NORMAL: ONE SOFTWARE LOSS)";
             }
-            // T1109 (T1000 option A): the burn's guidance lost (PEG 4 / PEG 8 -> PEG 7) never stands with an OMS engine failure: the worst measured case is PEG 7 with one engine out 5 s in (28.8 km at the entry interface)
-            if (code == "SW 02" && target == "ORBIT BURN") { foreach (F f in l) if (f.C == "OMS 01" || f.C == "OMS 02" || f.C == "OMS 03") return "BURN (AN OMS ENGINE IS DOWN)"; }
-            if (code == "OMS 01" || code == "OMS 02" || code == "OMS 03") { foreach (F f in l) if (f.C == "SW 02" && f.T == "ORBIT BURN") return "BURN (GUIDANCE IS LOST)"; }
+            // T1114: SW 02 ORBIT BURN (PEG 7 flies the burn) now stands with an OMS engine failure, either order: the aim follows VGO under SW 02, so the engine out after the loss is steered out (the VM's worst case: the engine out 5 s in plus the loss at 5 % = 52.9 km / -0.008 deg at the entry interface, which the entry absorbs: +-53 km / +-0.0116 deg, sat 0)
             // After the specific floors (their words stay): a part with a standing failure (a permanent one, or a transient not yet cleared)
             // takes no second failure of any mode (a flight: a permanent forward RCS failure, then the same jets failed transiently)
             string pk = PartKey(code, target);

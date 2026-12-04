@@ -9,6 +9,8 @@
 // clip at m metres (0 = the stock value back) while the EE CAM view is on; kOS StockCamera has no near-clip suffix and its own
 // restore (ENABLED FALSE) sets the near clip it read when it took the camera, so EENEAR(m) is sent AFTER the camera is taken.
 // The FOV is not touched.
+// T1232: the hold is dropped by the addon itself when the kOS program that asked ends, is broken (Ctrl+C) or the processor reboots
+// (EeNearOwn.cs, the T1198 pop mechanism); an explicit EENEAR(0) still works.
 using System;
 using System.Reflection;
 using UnityEngine;
@@ -22,7 +24,8 @@ namespace KalsCoproc
 
     public static class EeNear
     {
-        public static float Want;                    // the near clip plane asked for, m; 0 = off (the stock one)
+        // the near clip plane asked for, m; 0 = off (the stock one). T1232: kept in EeNearState with the asking program
+        public static float Want { get { return EeNearState.Want; } set { if (value <= 0f) EeNearState.Reset(); else EeNearState.Want = value; } }
         static bool held;                            // the camera carries Want now (orig below is what to give back)
         static float orig;
         static bool refused;
@@ -31,12 +34,7 @@ namespace KalsCoproc
         static void Log(string s) { Debug.Log("[KalsEeNear] " + s); }
 
         // The kOS call: m <= 0 (or NaN) = off; else m clamped to 0.005 .. 1 m. Returns what is asked now.
-        public static float Ask(double m)
-        {
-            if (double.IsNaN(m) || m <= 0) { Want = 0f; }
-            else { Want = (float)Math.Max(0.005, Math.Min(1.0, m)); }
-            return Want;
-        }
+        public static float Ask(double m, KalsSndOwner own = null) { return EeNearState.Ask(m, own); }
 
         // Camera.onPreCull: the last word before a camera draws (after KSP's own LateUpdate), so a stock reassignment cannot undo it.
         public static void Apply(Camera c)
@@ -44,6 +42,7 @@ namespace KalsCoproc
             if (Want <= 0f && !held) { return; }
             FlightCamera fc = FlightCamera.fetch;
             if (fc == null || c == null || c != fc.mainCamera) { return; }
+            EeNearState.Poll();                       // T1232: the asking program's context is gone (reboot) -> Want is 0 now
             if (Want > 0f)
             {
                 if (!held)

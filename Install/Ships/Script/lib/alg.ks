@@ -94,11 +94,16 @@ FUNCTION alg_k_dr_srw_sf {                  // the short-field K_DR_SRW alg_init
         IF AL_B_DR_SF_RW:HASKEY(rwy_name) { SET bdr TO AL_B_DR_SF_RW[rwy_name]. }
     } ELSE {
         LOCAL law IS alg_sf_law(slope).
-        SET kdr TO law[1].
+        SET kdr TO law[1] + AL_SF_LAW_K_ADD.     // the slope law's K_DR_SRW; the retract reads the OGS-brake term bounded on this path (al_sim SF_LAW_K_ADD, SF_LAW_SB_GAIN / _MAX)
         SET bdr TO law[2].
     }
     IF vmass < AL_W_DR_SF { RETURN kdr + bdr * LN(vmass / AL_W_DR_SF). }
     RETURN kdr.
+}
+
+FUNCTION alg_sf_is_law {                    // T1217: TRUE on the short-field SLOPE-LAW path (a runway TAEM has no short aim for and K_DR_SRW_RW does not name)
+    PARAMETER rwy_name, sf.
+    RETURN sf > 0.0 AND NOT AL_K_DR_SRW_RW:HASKEY(rwy_name).
 }
 
 FUNCTION alg_rwy_plane {                    // the guide plane's height at runway x (m, relative to the threshold)
@@ -124,8 +129,9 @@ FUNCTION alg_rwy_plane_slope {              // the guide plane's slope
 FUNCTION alg_init {                         // builds ag (nav in the guidance frame; sf = alg_aim_shift)
     PARAMETER nav, phic_at, vmass IS AL_VEHICLE_MASS, autop IS TRUE, autory IS TRUE, sf IS 0.0, k_dr_srw_sf IS 0.0,
         nzc_at IS -99999,                  // TAEM's last NZC for the pitch fader (-99999: none, no fade)
-        rw_len IS 1E9.                     // m, the runway's length: set 2 from AL_IGS2_RWY_MIN, set 1's heavy side
+        rw_len IS 1E9,                     // m, the runway's length: set 2 from AL_IGS2_RWY_MIN, set 1's heavy side
                                            //   from AL_DR_HV_RWY_MIN
+        sf_law IS FALSE.                   // the slope-law short field (alg_sf_is_law): AL_SF_LAW_I_SHORT_RW, the OGS-brake term read bounded in the retract
     LOCAL ag IS LEXICON(
         "mass", vmass,
         "v_t_filt", nav["tas"], "retract_bf", AL_INIT_RET_BF, "p_mode", AL_P_MODE_INITIAL,
@@ -154,7 +160,7 @@ FUNCTION alg_init {                         // builds ag (nav in the guidance fr
     IF nzc_at > -9999 { SET ag["nzf_at"] TO nzc_at. SET ag["nzf_n"] TO AL_NZ_FADER. }
     ELSE { SET ag["nzf_n"] TO 0. }
     IF sf > 0.0 {
-        SET ag["i_short_rw"] TO AL_SF_I_SHORT_RW.
+        SET ag["i_short_rw"] TO CHOOSE AL_SF_LAW_I_SHORT_RW IF sf_law ELSE AL_SF_I_SHORT_RW.
         SET ag["k_dr_srw"] TO k_dr_srw_sf.
     } ELSE {
         SET ag["i_short_rw"] TO AL_I_SHORT_RW.
@@ -442,7 +448,9 @@ FUNCTION alg_speedbrake {                   // the A/L speedbrake command ag["ds
         SET ag["dr_total"] TO (ag["dr_wt"] + ag["dr_v_error"] + dr_dh + dr_wind + ag["dr_ci_xo"] + ag["dr_srw"]).
         IF AL_RETRACT_SB_TERM {
             LOCAL sbr IS CHOOSE alg_sb_knee(AL_SB_OGS_MEAN) IF ag["ret_unsettled"] ELSE alg_sb_sense(ag["dsbc_ogs"], ag["mass"]).
-            SET ag["dr_total"] TO ag["dr_total"] + AL_S_DR_SB * (sbr - AL_SB_REF).
+            LOCAL sbd IS sbr - AL_SB_REF.
+            IF ag["i_short_rw"] = AL_SF_LAW_I_SHORT_RW { SET sbd TO AL_SF_LAW_SB_GAIN * MIN(MAX(sbd, 0.0), AL_SF_LAW_SB_MAX). }     // the slope-law short field reads it bounded
+            SET ag["dr_total"] TO ag["dr_total"] + AL_S_DR_SB * sbd.
         }
         SET ag["d_h"] TO d_h.
         SET ag["dsbc_al"] TO alg_alimit(AL_S_SB_DR[i] * ag["dr_total"] + AL_K_SB_DR, 0.0, ag["sb_lim"]).

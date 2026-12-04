@@ -1200,6 +1200,7 @@ GLOBAL DUMP_RATE_MAX   IS 20.           // the valve's FULL rate (%), set by rea
 GLOBAL cgDumpNativeRate IS 0.           // the valve's full rate, read from the PAW at entry start
 GLOBAL cgPhysSwitchT   IS -1000.        // game s of the PRE_ENTRY_PHYS_WARP switch (ops3q only; -1000 = none): the rate write waits 2 s of physics after it
 GLOBAL cgDumpRateSet   IS -1.           // last rate fraction written (skips redundant SETFIELDs)
+GLOBAL cgDrainSfx      IS -1.           // 1 = ADDONS:KALS:SETDRAINRATE exists (T1209), 0 = no (an older DLL: the SETFIELD path), -1 = not asked yet
 GLOBAL MONO_LOG_ON     IS TRUE.         // log per-entry monoprop usage to a CSV (to choose a pre-entry MP load)
 GLOBAL MONO_LOG_FILE   IS "mono_usage.csv". // one summary row appended per entry
 GLOBAL cgMonoStart     IS 0.            // total monoprop at entry start (units)
@@ -1765,13 +1766,28 @@ FUNCTION readDumpRate {
                 // the full rate is the slider's maximum, written to every valve here -- not whatever the save holds
                 IF DUMP_RATE_MAX > 0 {
                     SET cgDumpNativeRate TO DUMP_RATE_MAX. SET cgDumpRateSet TO -1.
-                    IF dumpRateReady() { setDumpRate(1). }
+                    IF drainSfxOk() {
+                        setDumpRate(1).   // the C# write: no wait, it never throws; -1 (packed) leaves cgDumpRateSet at -1
+                        IF cgDumpRateSet < 0 { noteEvent("DUMP RATE WRITE DEFERRED: the vessel is packed; the first dump writes it"). }
+                    }
+                    ELSE IF dumpRateReady() { setDumpRate(1). }
                     ELSE { noteEvent("DUMP RATE WRITE DEFERRED: the vessel is not unpacked and in physics yet; the first dump writes it"). }
                 }
                 RETURN.
             }
         }
     }
+}
+// T1209: has the KAL/S addon SETDRAINRATE? It writes every dump valve's rate in C# and never throws (the SETFIELD below can end
+// the program while the vessel unpacks: SAIL FAR run 20261128_004419). Asked once; an older KalsCoproc.dll uses the kOS path.
+FUNCTION drainSfxOk {
+    IF cgDrainSfx < 0 {
+        SET cgDrainSfx TO 0.
+        IF ADDONS:HASSUFFIX("KALS") {
+            IF ADDONS:KALS:HASSUFFIX("SETDRAINRATE") { SET cgDrainSfx TO 1. }
+        }
+    }
+    RETURN cgDrainSfx = 1.
 }
 // May the valve's drain rate be written now? The vessel unpacks as the pre-entry physics warp switches, and for that moment
 // the ModuleResourceDrain "drain rate" control is a read-only Label (kOS lists it settable; SETFIELD on it ends the
@@ -1791,6 +1807,11 @@ FUNCTION setDumpRate {
     IF DUMP_RATE_FIELD = "" OR cgDumpNativeRate <= 0 { RETURN. }
     LOCAL f IS MAX(DUMP_RATE_MIN, MIN(1, frac)).
     IF ABS(f - cgDumpRateSet) < 0.03 { RETURN. }   // skip tiny changes
+    IF drainSfxOk() {                               // the C# write (T1209): never throws; -1 = packed, nothing written, try again next tick
+        LOCAL nw IS ADDONS:KALS:SETDRAINRATE(f * cgDumpNativeRate).
+        IF nw >= 0 { SET cgDumpRateSet TO f. }
+        RETURN.
+    }
     IF NOT SHIP:UNPACKED { RETURN. }                // a packed vessel's "drain rate" is a read-only Label: write it next tick
     SET cgDumpRateSet TO f.
     LOCAL val IS f * cgDumpNativeRate.

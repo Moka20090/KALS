@@ -2766,13 +2766,14 @@ FUNCTION o2qSeqStart {                       // the burn on the page, frozen: PE
 }
 
 // ---- SW 02 GUIDANCE LOST (ORBIT BURN) = the PEG 4 / PEG 8 TARGET TASK LOST (T1109 = T1000 option A): the burn falls back to PEG 7, the external-dV mode.
-// No VGO re-solve (PEG 4 cycle, PEG 8 shot, the page's syncs), no aim update (o2qAimTv, o2p4Aim, o2qAimPre's solve): the attitude the PEG last
-// commanded is held (the DAP's own hold: SW 01 is separate). The engines' dV count (o2pSense) stays live, so VGO along falls with what was sensed and
-// the burn ends on the plan's dV (o2pEnd CUT) or the time guard: PEG 7's own count. The page says so: GUID shows PEG 7 (o2qGuidShow) with a MSG
+// No VGO re-solve (PEG 4 cycle, PEG 8 shot, the page's syncs, o2qAimPre's solve): VGO is then the planned dV less what the engines' count (o2pSense) has
+// sensed, as a vector, and the burn ends on the plan's dV (o2pEnd CUT) or the time guard: PEG 7's own count. The AIM still follows that VGO, through the
+// thrust line of the engines left (o2qAimTv / the freeze / the early bias run as in a nominal burn: the real PEG 7 steers along the external dV's VGO), so
+// what an engine out (or a locked gimbal) after the loss does to the thrust line is steered out (T1114; with the aim held at the loss the same engine out
+// 5 s in missed the entry interface by 941 km, tests/o2peg_selftest T1109 HELD vs PEG7). The page says so: GUID shows PEG 7 (o2qGuidShow) with a MSG
 // "PEG 4 LOST: PEG 7", and TGO and VGX / VGY / VGZ stay live (they come from the dV count, no guidance needed). RESTART SW brings the selected PEG back.
-// (T1109 proof: in the offline VM the deorbit with the loss at 5-80 % of the dV misses the entry interface by 2-19 km, FPA under 0.002 deg; the entry
-// guidance absorbs 30 km / 0.006 deg with no saturation. NOT flown stacked on an OMS engine failure: SimSup refuses the pair. With an engine out AFTER the
-// loss the held aim is wrong (tests/o2peg_selftest T1109: 941 km): the aim following VGO is the follow-up if a crew can stack them by hand.)
+// (Proof: in the offline VM the deorbit with the loss at 1-80 % of the dV misses the entry interface by 2-28 km, FPA under 0.0102 deg, and with an engine
+// out 5 s in plus the loss 23-53 km / 0.0116 deg; the entry guidance absorbs +-53 km / +-0.0116 deg with no saturation.)
 FUNCTION o2qGdLost {                         // TRUE while SW 02 holds the burn's guidance (O(1) with no failure: flfxSwLost's empty-list exit)
     IF NOT (DEFINED FLFX_SWPROG) { RETURN FALSE. }
     RETURN flfxSwGuid("ORBIT BURN").
@@ -3076,7 +3077,7 @@ FUNCTION o2qBurnTick {
     }
     LOCAL ms IS SHIP:MASS.
     o2pSense(pg, fv / ms, now).
-    LOCAL gdl IS o2qGdEdge().                // SW 02 ORBIT BURN: the guidance halts (the count below flies on)
+    LOCAL gdl IS o2qGdEdge().                // SW 02 ORBIT BURN: the PEG 4 / 8 re-solve halts (the count below flies on, the aim follows its VGO: PEG 7)
     IF pg:HASKEY("rt") AND NOT gdl { o2p4Cycle(pg, SHIP:POSITION - SHIP:BODY:POSITION, SHIP:VELOCITY:ORBIT). }   // PEG 4: VGO = v' - v
     IF pg:HASKEY("p8") AND pg["p8"] AND NOT gdl AND o2p8Due(pg, now) {   // PEG 8: the shot from the state now (the impulse now, the guess what is left); a failed one: the sensed count flies on
         o2p8Shot(pg, now, SHIP:POSITION - SHIP:BODY:POSITION, SHIP:VELOCITY:ORBIT, now, pg["vgo"]).
@@ -3114,10 +3115,10 @@ FUNCTION o2qBurnTick {
         }
     }
     LOCAL tlb IS tl.                         // The steering line with the early bias (O2Q_FFO), until the freeze
-    IF O2Q_FFO AND NOT gdl AND NOT o2qB["scalar"] AND NOT o2qB:HASKEY("frz") { SET tlb TO o2qFfo(o2qB, ol, tl, now, o2qB["eng"]:LENGTH). }
+    IF O2Q_FFO AND NOT o2qB["scalar"] AND NOT o2qB:HASKEY("frz") { SET tlb TO o2qFfo(o2qB, ol, tl, now, o2qB["eng"]:LENGTH). }
     LOCAL frzV IS O2Q_AIM_FREEZE_V.
     LOCAL frzM IS FALSE.                     // The freeze puts the thrust line the engines GAVE on the direction (the measured line, trusted)
-    IF O2Q_FRZ_MEAS AND ol["ok"] AND NOT gdl AND NOT o2qB["scalar"] AND NOT o2qB:HASKEY("frz") {
+    IF O2Q_FRZ_MEAS AND ol["ok"] AND NOT o2qB["scalar"] AND NOT o2qB:HASKEY("frz") {
         IF o2lAng(ol["f"], o2pDir(pg)) <= O2Q_FRZ_MEAS_MAX { SET frzM TO TRUE. SET frzV TO O2Q_FRZ_MEAS_V. }
     }
     IF NOT o2qB:HASKEY("frz") AND o2pAlong(pg) < frzV {      // The aim stops here
@@ -3130,7 +3131,7 @@ FUNCTION o2qBurnTick {
             o2qLogLine("AIM CORRECTED to the measured thrust line: it was " + ROUND(o2lAng(ol["f"], dirF), 2) + " deg off the steering (the trim line " + ROUND(o2lAng(tl, dirF), 2) + " deg), the DAP turns the attitude by that to the cut").
         }
     }
-    IF NOT o2qB:HASKEY("frz") AND NOT gdl { o2qAimTv(o2pDir(pg), tlb). }   // Held under SW 02
+    IF NOT o2qB:HASKEY("frz") { o2qAimTv(o2pDir(pg), tlb). }   // Under SW 02 too: PEG 7 steers along VGO (T1114)
     SET o2qB["n"] TO o2qB["n"] + 1.
     IF why <> "" {
         IF gdl { o2qLogLine("CUTOFF BY PLAN (GUIDANCE LOST): " + why + ", sensed " + ROUND(pg["sens"]:MAG, 3) + " of " + ROUND(pg["tot"], 3) + " m/s, VGO along " + ROUND(o2pAlong(pg), 3)). }
