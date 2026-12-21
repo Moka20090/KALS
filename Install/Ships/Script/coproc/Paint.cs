@@ -68,12 +68,25 @@ namespace KalsCoproc
                 getContent = (Func<KLabel, GUIContent>)Delegate.CreateDelegate(typeof(Func<KLabel, GUIContent>), gc);
                 MethodInfo dg = typeof(KLabel).GetMethod("DoGUI", BindingFlags.Instance | BindingFlags.Public | BindingFlags.DeclaredOnly);
                 if (dg == null) throw new Exception("kOS Label has no DoGUI");
-                var h = new HarmonyLib.Harmony("kals.painter");
-                h.Patch(dg, postfix: new HarmonyLib.HarmonyMethod(typeof(Painter).GetMethod("Post", BindingFlags.Static | BindingFlags.NonPublic)));
+                HarmonyApply(dg);       // the only code that names HarmonyLib, in its own method (below)
                 patched = true;
                 return "";
             }
-            catch (Exception ex) { Error = "patch: " + ex.GetType().Name + ": " + ex.Message; return Error; }
+            catch (Exception ex)
+            {
+                Error = "patch: " + ex.GetType().Name + ": " + ex.Message;
+                try { Log("not painted (kOS draws; no Harmony?): " + Error); } catch (Exception) { }
+                return Error;
+            }
+        }
+
+        // The Harmony call, alone in a method of its own (NoInlining): a missing GameData/000_Harmony then throws inside Patch()'s try
+        // (the catch above). The reasoning: GuiScale.HarmonyApply.
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        static void HarmonyApply(MethodInfo dg)
+        {
+            var h = new HarmonyLib.Harmony("kals.painter");
+            h.Patch(dg, postfix: new HarmonyLib.HarmonyMethod(typeof(Painter).GetMethod("Post", BindingFlags.Static | BindingFlags.NonPublic)));
         }
 
         // a page's group: name, the placeholder and its flow index, the labels and theirs. Replaces a group of that name.

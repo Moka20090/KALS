@@ -207,7 +207,7 @@ FUNCTION asc_rtls_vel {
   LOCAL rth IS sgn * (rl["RTMAG"] * ix - rt):MAG.
   SET p["VDMAG"] TO rl["A"][0] + rl["A"][1] * rth.
   LOCAL vd IS p["VDMAG"] * (SIN(p["GAMD"]) * ix + COS(p["GAMD"]) * VCRS(ix, iy):NORMALIZED).
-  SET p["vd"] TO vd + VCRS(V(0, 0, rl["w"] * CONSTANT:DEGTORAD), p["rd"]).
+  SET p["vd"] TO vd + asc_rtls_wxr(rl, p["rd"]).
   SET p["iy"] TO VCRS(p["vd"], p["rd"]):NORMALIZED.
   SET rl["RTHETA"] TO rth.
   SET rl["close"] TO rth < rl["RNG_TURN_PRED"].

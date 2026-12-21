@@ -719,11 +719,36 @@ FUNCTION tdTick {                           // draws both pages; the host calls 
     SET tdSbA TO CHOOSE 2 * dSbBase IF (DEFINED dSbBase) ELSE -1.
     IF DEFINED SB_SUPER_MAX { SET tdSbCap TO 2 * SB_SUPER_MAX. SET tdSbCapM TO SB_SUPER_MACH. }
     IF tdCsOn AND TD_CS {                   // C# draws (TD_CS)
-        IF tdCsDraw(0, tg, st, cyc, 0, 0, 0) { RETURN. }
+        IF st:ISTYPE("Lexicon") { IF tdCsDraw(0, tg, st, cyc, 0, 0, 0) { RETURN. } }
+        ELSE IF tdCsDrawV(tg) { RETURN. }   // st 0: a redraw, the addon builds the state (T1332)
     }
+    IF NOT st:ISTYPE("Lexicon") { SET st TO ldState(). }
     tdTickK(tg, st, cyc).
 }
 
+FUNCTION tdCsDrawV {                        // T1332: TRUE: C# drew a redraw (cyc FALSE) from the vessel itself; FALSE: kOS draws it
+    PARAMETER tg.
+    LOCAL ops IS ADDONS:KALS:TDDRAWV(tg, tdCsIn(0, tg, 0, FALSE, 0, 0, 0)).
+    IF ops:ISTYPE("String") {
+        tdCsOff("TDDRAWV: " + ops).
+        RETURN FALSE.
+    }
+    tdCsApply(ops).
+    RETURN TRUE.
+}
+
+FUNCTION tdStChk {                          // T1332: CHECK: the addon compares its state with kOS's ldState
+    PARAMETER st.
+    LOCAL chkR IS ADDONS:KALS:TDSTCHK(st).
+    IF chkR <> "" { SET tdLv TO 0. }
+    RETURN.
+}
+
+// T1332: a redraw between the cycles (cyc FALSE) needs no kOS ldState: the addon reads the vessel itself (TDDRAWV). 1 = that,
+// 2 = CHECK (logs/taem_page_check.flag: kOS builds ldState and draws as before, the addon compares, [KalsTaemPg] in KSP.log),
+// 0 = the old way (an older DLL, a failure)
+IF NOT (DEFINED TD_LIVE_MODE) { GLOBAL TD_LIVE_MODE IS (CHOOSE 2 IF EXISTS("0:/logs/taem_page_check.flag") ELSE 1). }
+GLOBAL tdLv IS 0.
 GLOBAL tdGdLost IS FALSE.                   // Only the guidance COMMANDS blank (VERT SIT's SB cmd and NZ cmd); the HAC geometry and EOW stay live. SW 02 GUIDANCE LOST for the TAEM phase (tdTickK): the command readouts show "----"
 FUNCTION tdTickK {                          // tdTick's kOS drawing (tdGrTick's phase 4 calls it directly)
     PARAMETER tg, st, cyc.
@@ -1600,6 +1625,8 @@ FUNCTION tdCsSetup {                        // tdInit's end: the slots and table
     }
     SET tdCsOn TO TRUE.
     SET tdGpcCs TO ADDONS:KALS:HASSUFFIX("TDGPC").   // The DLL draws only the live windows
+    SET tdLv TO 0.                          // T1332: the redraw's state built in C# (TDDRAWV) / CHECK (TDSTCHK)
+    IF TD_LIVE_MODE > 0 { IF ADDONS:KALS:HASSUFFIX("TDDRAWV") { IF ADDONS:KALS:HASSUFFIX("TDSTCHK") { SET tdLv TO TD_LIVE_MODE. } } }
     SET TD_CS_STATE TO "C#".
 }
 

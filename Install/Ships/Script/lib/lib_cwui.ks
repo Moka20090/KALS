@@ -26,6 +26,10 @@ RUNONCEPATH("0:/lib/lib_cw.ks").
 RUNONCEPATH("0:/lib/lib_cwchk.ks").            // the GPC cycle check runs from the trigger below
 RUNONCEPATH("0:/lib/lib_screen.ks").           // SCR_W / SCR_H: the default place scales with the screen
 
+IF NOT (DEFINED AOP_ON) { GLOBAL AOP_ON IS FALSE. }   // T1369: the trigger meter (AOP_ON only; ops1q aop_log writes #opt)
+IF NOT (DEFINED AOP_TS) { GLOBAL AOP_TS IS LIST(0, 0, 0, 0, 0, 0). }   // opcodes per trigger: 0 dap 1 css 2 cwuiTick 3 cwTick 4 gpc 5 sail
+IF NOT (DEFINED AOP_TP) { GLOBAL AOP_TP IS LIST(0, 0, 0, 0, 0, 0). }   // T1369: opcodes used in the tick before each trigger started
+IF NOT (DEFINED AOP_TN) { GLOBAL AOP_TN IS LIST(0, 0, 0, 0, 0, 0). }   // calls
 GLOBAL CWUI_W IS 352.                        // px wide
 GLOBAL CWUI_FX IS 0.775.                     // The default place as a fraction of the screen (the project owner's pick, 11-08 11:21) ...
 GLOBAL CWUI_FY IS 0.14.                      // ... 77.5 % across, 14 % down (a 3840 x 2160 screen: x 2976, y 302)
@@ -354,12 +358,18 @@ FUNCTION cwuiStart {
             LOCAL rt IS uiRt().
             IF rt >= cwuiNx {
                 SET cwuiNx TO (FLOOR((rt + 0.005) / CWUI_DT) + 1) * CWUI_DT - 0.005.
+                LOCAL aopo IS 0. IF AOP_ON { SET aopo TO OPCODESLEFT. SET AOP_TP[2] TO AOP_TP[2] + CONFIG:IPU - aopo. }
                 cwuiTick().
+                IF AOP_ON { SET AOP_TS[2] TO AOP_TS[2] + aopo - OPCODESLEFT. SET AOP_TN[2] TO AOP_TN[2] + 1. }
+                LOCAL aopp IS 0. IF AOP_ON { SET aopp TO OPCODESLEFT. SET AOP_TP[3] TO AOP_TP[3] + CONFIG:IPU - aopp. }
                 cwTick().
+                IF AOP_ON { SET AOP_TS[3] TO AOP_TS[3] + aopp - OPCODESLEFT. SET AOP_TN[3] TO AOP_TN[3] + 1. }
             }
             IF rt >= cwuiGpcNx {
                 SET cwuiGpcNx TO (FLOOR((rt + 0.005) / CWUI_GPC_DT) + 1) * CWUI_GPC_DT - 0.005.
+                LOCAL aopo IS 0. IF AOP_ON { SET aopo TO OPCODESLEFT. SET AOP_TP[4] TO AOP_TP[4] + CONFIG:IPU - aopo. }
                 cwGpcStep(cwuiGpc, rt).         // the real-time gap between two GPC slots of this trigger
+                IF AOP_ON { SET AOP_TS[4] TO AOP_TS[4] + aopo - OPCODESLEFT. SET AOP_TN[4] TO AOP_TN[4] + 1. }
             }
         }
         RETURN cwuiRun.

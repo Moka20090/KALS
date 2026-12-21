@@ -35,18 +35,27 @@ namespace KalsCoproc
                 fOnRelease = ps.GetField("onRelease", bf);
                 if (fSource == null || fOnRelease == null) throw new Exception("fields source / onRelease not found");
                 MethodInfo pre = typeof(AudioGuard).GetMethod("Pre", BindingFlags.Static | BindingFlags.NonPublic);
-                var h = new HarmonyLib.Harmony("kals.audioguard");
-                int n = 0;
-                foreach (string m in new[] { "Play", "OnDisable", "OnDestroy", "OnGamePause" })
-                {
-                    MethodInfo mi = fx.GetMethod(m, bf | BindingFlags.DeclaredOnly);
-                    if (mi == null) continue;
-                    h.Patch(mi, prefix: new HarmonyLib.HarmonyMethod(pre));
-                    n++;
-                }
+                int n = HarmonyApply(fx, pre, bf);      // the only code that names HarmonyLib, in its own method (below)
                 Debug.Log("[KalsCoproc] T898 AudioGuard: " + n + " AudioMultiPooledFX methods guarded against a stale pooled source");
             }
             catch (Exception ex) { Error = ex.GetType().Name + ": " + ex.Message; Debug.Log("[KalsCoproc] T898 AudioGuard not installed: " + Error); }
+        }
+
+        // The Harmony calls, alone in a method of their own (NoInlining): a missing GameData/000_Harmony then throws inside Install()'s try
+        // (the catch above), not in Hold()'s frame on every call. The reasoning: GuiScale.HarmonyApply.
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+        static int HarmonyApply(Type fx, MethodInfo pre, BindingFlags bf)
+        {
+            var h = new HarmonyLib.Harmony("kals.audioguard");
+            int n = 0;
+            foreach (string m in new[] { "Play", "OnDisable", "OnDestroy", "OnGamePause" })
+            {
+                MethodInfo mi = fx.GetMethod(m, bf | BindingFlags.DeclaredOnly);
+                if (mi == null) continue;
+                h.Patch(mi, prefix: new HarmonyLib.HarmonyMethod(pre));
+                n++;
+            }
+            return n;
         }
 
         // the stale test: the FX holds a source whose onRelease is gone = already released to the pool

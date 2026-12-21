@@ -265,6 +265,7 @@ GLOBAL grdOms IS LIST().        // LIST(engine, its ModuleGimbal, the limit last
 // for the rest of the program with an event line (GRD_CS_ERR says why) and grdTickK flies that tick and the rest.
 // SET GRD_CS TO FALSE. before the run = kOS only.
 IF NOT (DEFINED GRD_CS) { GLOBAL GRD_CS IS TRUE. }
+GLOBAL gInV IS 0.            // T1324 (B5 of T1318): 1 = GRDTICKV (the addon reads the vessel), 2 = CHECK, 0 = the old list (D_IN_MODE, lib_dap)
 GLOBAL GRD_CS_ERR IS "".
 GLOBAL GRD_CS_N IS 0.           // the ticks the addon flew
 GLOBAL grdCsOk IS -1.           // -1 not looked at yet, 1 the addon's GRDTICK is there, 0 off
@@ -332,6 +333,10 @@ FUNCTION grdStart {
         RETURN FALSE.
     }
     // ops1q's C# hand-off hold (ADDONS:KALS:HOHOLD) released: this DAP flies from here (FBW3 releases it too)
+    // T1303: the hold's integrators (the trim the orbiter DAP's loop built from MECO) go on into this DAP: read before the
+    // release, seeded below (an older DLL, no hold in the last 30 s: zeros as before)
+    LOCAL hoI0 IS LIST(0, 0, 0).
+    IF ADDONS:KALS:HASSUFFIX("HOHOLDI") { SET hoI0 TO ADDONS:KALS:HOHOLDI. }
     IF ADDONS:KALS:HASSUFFIX("HOHOLDOFF") { LOCAL hoOff IS ADDONS:KALS:HOHOLDOFF. }
     SET grdSs TO ss.
     SET grdSrcGr TO ss.
@@ -391,7 +396,7 @@ FUNCTION grdStart {
     SET grdAk TO grdAuthK().
     SET grdAkR TO grdAuthK(GRD_AUTH_KR).
     SET grdYjr TO grdYjrAt().
-    SET grdI TO LIST(0, 0, 0).
+    SET grdI TO LIST(clampV(hoI0[0], GRD_I_MAX), clampV(hoI0[1], GRD_I_MAX), clampV(hoI0[2], GRD_I_MAX)).
     SET grdNzM TO 1.
     SET grdNzTn TO -1.
     SET grdCsv TO "".
@@ -413,6 +418,7 @@ FUNCTION grdStart {
     SET grdDone TO FALSE.
     WHEN TRUE THEN {
         IF NOT grdDone { grdTick(). }
+        IF dMsg <> "" { noteEvent("GRTLS DAP: " + dMsg). SET dMsg TO "". }     // T1350: the tick's addMsg texts (ELEVON n NOT FOLLOWING ...) had no flush here: lib_dap's loop is not running in the GRTLS
         RETURN NOT grdDone.
     }
     noteEvent((CHOOSE "ENTRY DAP ON (" IF ent ELSE "GRTLS DAP ON (")
@@ -453,11 +459,22 @@ FUNCTION grdCsSetup {                   // once, at the first tick: the addon an
     }
     IF why <> "" { grdCsOff(why). RETURN. }
     SET grdCsOk TO 1.
+    IF DEFINED D_IN_MODE { IF D_IN_MODE > 0 { IF ADDONS:KALS:HASSUFFIX("GRDTICKV") { IF ADDONS:KALS:HASSUFFIX("GRDINCHK") { SET gInV TO D_IN_MODE. } } } }
     noteEvent("GRTLS DAP: the C# coprocessor flies the ticks").
 }
 FUNCTION grdCsPh {                      // the log row's phase (grdTickK's ph)
     IF DEFINED GR { IF GR:ISTYPE("Lexicon") { IF GR:HASKEY("iphase") { RETURN GR["iphase"]. } } }
     RETURN 0.
+}
+FUNCTION grdCsEx {                      // T1324: the reads that are kOS's own (GrdIn's AUTH, AC, BK, SSL, PH), for GRDTICKV
+    LOCAL nn IS grdN + 1.
+    LOCAL au IS 0.
+    IF MOD(nn, GRD_AUTH_N) = 0 {
+        grdOmsGmb().
+        SET au TO grdAuthRead().
+    }
+    RETURN LIST(au, grdAcIn(), grdBkIn(), CHOOSE ssLift() IF grdSs ELSE 0,
+        CHOOSE grdCsPh() IF (grdCsv <> "" AND MOD(nn, GRD_LOG_EVERY) = 0) ELSE 0).
 }
 FUNCTION grdCsIn {                      // the tick's reads, in coproc/Grd.cs GrdIn's order
     LOCAL nn IS grdN + 1.               // the tick's grdN (Grd.cs counts it)
@@ -501,7 +518,13 @@ FUNCTION grdCsAct {                     // the rare actions: the keyboard messag
     IF MOD(FLOOR(pa / 4), 2) = 1 { LOG px TO grdCsv. }
 }
 FUNCTION grdCsTick {                    // TRUE: the addon flew this tick (the globals written, kOS applies the I/O)
-    LOCAL co IS ADDONS:KALS:GRDTICK(grdCsIn()).
+    LOCAL co IS 0.
+    IF gInV = 1 { SET co TO ADDONS:KALS:GRDTICKV(grdCsEx()). }
+    ELSE {
+        LOCAL kl IS grdCsIn().
+        IF gInV = 2 { LOCAL ck IS ADDONS:KALS:GRDINCHK(kl). IF ck <> "" { SET gInV TO 0. noteEvent("GRTLS DAP input CHECK off: " + ck). } }
+        SET co TO ADDONS:KALS:GRDTICK(kl).
+    }
     IF co:ISTYPE("String") { grdCsOff("GRDTICK: " + co). RETURN FALSE. }
     SET GRD_CS_N TO GRD_CS_N + 1.
     ADDONS:KALS:FBW3(co[0], co[1], co[2]).

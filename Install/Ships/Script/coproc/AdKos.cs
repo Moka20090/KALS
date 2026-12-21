@@ -5,6 +5,8 @@
 //      one page update (adTick's body after its clock): the widget writes in the kOS code's order, codes 0 TEXT, 1 IMAGE,
 //      2 STYLE:WIDTH, 3 STYLE:HEIGHT, 4 STYLE:MARGIN:H, 5 STYLE:MARGIN:V, 6 STYLE:ALIGN, 7 STYLE:BG. kOS's state (the slots'
 //      bookkeeping, adBg, adHist, the freezes, adTmS) is written at the end, only when the whole call succeeded.
+//   ADDRAWS(asc, LIST(now, SHIP, ...)) -> the same, the game reads done here (AdIn.cs, T1368; lib_ascdisp's adCsIn2 hands over only
+//      what kOS functions give).
 //   ADERROR, ADN (calls), ADMS (the mean ms per call).
 using System;
 using System.Collections.Generic;
@@ -49,7 +51,10 @@ namespace KalsCoproc
             catch (Exception ex) { ready = false; return Err(ex); }
         }
 
-        public Structure Draw(Lexicon asc, ListValue inp)
+        public Structure Draw(Lexicon asc, ListValue inp) { return Draw(asc, inp, null); }
+
+        // ext != null (ADDRAWS): the hook's reads are built here from kOS's structures (AdIn.Build), not handed over
+        public Structure Draw(Lexicon asc, ListValue inp, ListValue ext)
         {
             var sw = System.Diagnostics.Stopwatch.StartNew();
             try
@@ -57,6 +62,7 @@ namespace KalsCoproc
                 if (failHook != null && failHook()) throw new Exception("test failure (VMSOCKFAIL)");
                 if (!ready) throw new Exception("ADSETUP not done");
                 env.Clear();
+                if (ext != null) inp = AdIn.Build(env, asc, ext);
                 calc.Draw(asc, inp);
                 foreach (var v in calc.Ops) Finite(v, "an op");
                 foreach (var kv in env.Gw) Finite(kv.Value, kv.Key);
@@ -82,6 +88,7 @@ namespace KalsCoproc
             var h = new AdHost(cpu, vin, fail);
             add("ADSETUP", new Suffix<StringValue>(() => h.Setup()));
             add("ADDRAW", new TwoArgsSuffix<Structure, Lexicon, ListValue>((a, l) => h.Draw(a, l)));
+            add("ADDRAWS", new TwoArgsSuffix<Structure, Lexicon, ListValue>((a, l) => h.Draw(a, null, l)));
             add("ADERROR", new Suffix<StringValue>(() => new StringValue(h.Error)));
             add("ADN", new Suffix<ScalarValue>(() => ScalarValue.Create(h.N)));
             add("ADMS", new Suffix<StringValue>(() => new StringValue(h.Ms())));

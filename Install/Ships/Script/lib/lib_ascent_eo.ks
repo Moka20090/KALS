@@ -22,6 +22,8 @@ GLOBAL ASC_EO_EXT_ON IS TRUE.    // ops1q: FALSE with SET ASC_EO_EXT TO FALSE. b
 GLOBAL ASC_EO_DT IS 0.16.        // s: between two passes (the GPC cycle)
 GLOBAL ASC_EO_PK IS 0.3.         // a lit SSME below this x its expected thrust ...
 GLOBAL ASC_EO_PT IS 0.48.        // s: ... for this long is out
+GLOBAL ASC_EO_DLL IS FALSE.                // T1378: the DLL has the C# detector pass (ASCEOW)
+IF ADDONS:HASSUFFIX("KALS") { IF ADDONS:KALS:HASSUFFIX("ASCEOW") { SET ASC_EO_DLL TO TRUE. } }
 
 // The SSMEs of the liftoff list (ops1q's asc_pad; lit = asc_liquids()): the lit ones first, in their order; after a count
 // that ran (cdst "eng", three SSMEs) the count's SSMEs still on the vessel that are not lit are added behind them, so an
@@ -87,6 +89,10 @@ FUNCTION asc_eo_watch {
       }
     }
     IF recs:LENGTH = 0 { RETURN out. }
+  }
+  IF ASC_EO_DLL {                               // T1378: the rest of the pass in C# (coproc/AscPre.cs); an ERR answer = kOS runs the body below this pass
+    LOCAL dh IS ADDONS:KALS:ASCEOW(asc, LIST(SHIP, thr, adOut, ASC_ET_MECO_FRAC * asc["et_full"], dt, ASC_EO_PK, ASC_EO_PT)).
+    IF dh:ISTYPE("List") { RETURN dh. }
   }
   LOCAL es IS LIST().
   LIST ENGINES IN es.

@@ -14,7 +14,7 @@
 //  over through adAdopt). The buttons only set adReq ("ABORT"); the lists their picks adSel / adSite (the failures are the
 //  FAILURES window's, lib_failui.ks); ops1q takes adReq with adTake(), fills the lists (adSetModes / adSetSites) and marks a failed SSME in adOut. Reads ops1q's run state (asc)
 //  and its libraries' I-loads and functions
-//  (ASC_*, asc_burnable; for RTLS TRAJ 2 lib_ascent_rtls.ks's asc_rtls_wxr / asc_rtls_vline and ops1q's asc["rl"]).
+//  (ASC_*, asc_burnable; for RTLS TRAJ 2 lib_ascent_rtls.ks's asc_rtls_vhh (VH = -VHH) / asc_rtls_wxr / asc_rtls_vline and ops1q's asc["rl"]).
 //  Reads asc_bg/ (written by the offline background generator): the backgrounds, sprites.txt (the TAEM pages' own
 //  sprites re-used from taem_bg/sprites) and asc_bg.txt, which holds all the geometry and the abort boundaries.
 //  Construction, as lib_taemdisp's pages: a zero-padded window whose page box has the background as STYLE:BG; sprites,
@@ -172,6 +172,8 @@ GLOBAL AD_PAINT_STATE IS "OFF".
 GLOBAL adPaintReg IS FALSE.
 GLOBAL adPaintNames IS LIST().            // the groups registered
 GLOBAL adCsOn IS FALSE.
+GLOBAL adCsS IS FALSE.                     // ADDRAWS is there (T1368): the game reads happen in C# (adCsIn2)
+GLOBAL adCsK IS LIST().                   // CONSTANT:G0, CONSTANT:ATMTOKPA, read once at adCsSetup
 GLOBAL AD_CS_ERR IS "".
 GLOBAL AD_CS_STATE IS "kOS (not set up)".
 
@@ -647,16 +649,14 @@ FUNCTION adHudCamOff {
     SET adCamBtn:PRESSED TO FALSE.
 }
 
-FUNCTION adEnd {                            // ops1q's end: a last update, the failure window gone (then adClose,
-                                            // or OPS 6's adAdopt); the row stays: hidden, it would leave kOS's flow
-                                            // and move the page up for the moment before the windows close
+FUNCTION adEnd {                            // ops1q's end: a last update (then adClose, or OPS 6's adAdopt); the failure window
+                                            // stays up here: ops1q hides it (fuiHide) where the pages close, and OPS 6 keeps it
     PARAMETER asc.
     IF adOn {
         SET adNext TO 0.
         adTick(asc).
         SET adNext TO 0.
         adTick(asc).                        // the other window (the two are drawn in turn)
-        fuiHide().
     }
 }
 
@@ -676,9 +676,9 @@ FUNCTION adClose {
 
 // OPS 6's deck (lib_taemdisp tdAdopt) takes the two windows over in place when ops1q kept them up, so the displays stay
 // up from OPS 1 into OPS 6 and only the pages and the buttons switch: the ascent's pages hidden (out of kOS's flow), its
-// row controls disposed (lib_dap fills the empty rows), the failure window gone, the dock handed on as it is (one saved
-// place: nothing moves); RETURNS LIST(TRAJ, its two rows, its title label, OMS/MPS, its row, its title label), or an
-// empty list (nothing to take)
+// row controls disposed (lib_dap fills the empty rows), the failure window left up when it is open (fuiHandOn: the same place
+// and state in OPS 6; else closed), the dock handed on as it is (one saved place: nothing moves); RETURNS LIST(TRAJ, its
+// two rows, its title label, OMS/MPS, its row, its title label), or an empty list (nothing to take)
 FUNCTION adAdopt {
     IF NOT adOn { RETURN LIST(). }
     LOCAL rw IS adGui:WIDGETS[1].
@@ -688,7 +688,7 @@ FUNCTION adAdopt {
     FOR rr IN LIST(rw, rw2, rwE, rwE2) { FOR wd IN rr:WIDGETS { wd:DISPOSE(). } }
     adBox:HIDE().
     adBoxE:HIDE().
-    fuiClose().
+    fuiHandOn().
     IF dkOn AND dkKey = "asc" { SET dkKey TO "td". }
     LOCAL L IS LIST(adGui, rw, rw2, adGui:WIDGETS[0]:WIDGETS[0], adGuiE, rwE, adGuiE:WIDGETS[0]:WIDGETS[0], rwE2).
     SET adCssBtnP TO 0. SET adCssBtnR TO 0. SET adHudBtn TO 0. SET adCamBtn TO 0. SET adAltBtn TO 0. SET adOps2Btn TO 0.
@@ -922,6 +922,7 @@ FUNCTION adTicks {
             IF t[j - 1][0] > t[j][0] { LOCAL tq IS t[j]. SET t[j] TO t[j - 1]. SET t[j - 1] TO tq. }
         }
     }
+    IF AOP_ON { aop_k(26). }
     LOCAL last IS LIST(-999, -999, -999).
     FROM { LOCAL i IS 0. } UNTIL i >= MIN(t:LENGTH, 8) STEP { SET i TO i + 1. } DO {
         LOCAL x IS adBarX(g, t[i][0]).
@@ -933,6 +934,7 @@ FUNCTION adTicks {
         SET last[rw] TO x + w / 2.
         adText(adS["tl" + i], CHOOSE "<color=" + AD_DIM + ">" + t[i][1] + "</color>" IF t[i][3] ELSE t[i][1], x, bl[rw], 2).
     }
+    IF AOP_ON { aop_k(27). }
 }
 
 // The SSMEs by position, once all three are known: C the apex of their isosceles triangle (seen from behind), L and R
@@ -1019,8 +1021,7 @@ FUNCTION adState {
     IF asc:HASKEY("rl") { SET rl TO asc["rl"]. }
     IF rl:LENGTH > 0 {
         LOCAL sm IS asc_sample(asc["fr"], now).
-        LOCAL aw IS VXCL(sm[1], sm[1] - asc_rotz(rl["ef"], rl["w"] * met)):NORMALIZED.
-        SET st["vh"] TO VDOT(sm[2] - asc_rtls_wxr(rl, sm[1]), aw).
+        SET st["vh"] TO -asc_rtls_vhh(rl, met, sm[1], sm[2]).      // VH = -VHH (+ away from the site, the TRAJ display's axis)
         SET st["vl"] TO asc_rtls_vline(rl, met, sm[1], sm[2], 0).
     }
     LOCAL fs IS 0.
@@ -1515,19 +1516,28 @@ FUNCTION adTick {                           // ops1q: every loop tick (it skips 
     SET adCyc TO adCyc + 1.
     IF NOT gpcLive(CHOOSE "BOT" IF MOD(adCyc, 2) = 0 ELSE "TOP") { RETURN. }   // This update's window has lost its GPC: frozen, then the big X (adGpcX); nothing drawn
     IF adCsOn AND AD_CS {
-        IF adCsDraw(asc) { RETURN. }
+        LOCAL csd IS adCsDraw(asc).
+        IF AOP_ON { aop_k(28). }            // T1352 1c: the C# page's own kOS cost (the normal path), alone
+        IF csd { RETURN. }
     }
     LOCAL st IS adState(asc).
+    IF AOP_ON { aop_k(22). }                // T1352: the opcode meter's sub-blocks (ops1q's note), nothing with it off
     IF MOD(adCyc, 2) = 0 {
         adEng(asc, st).
+        IF AOP_ON { aop_k(23). }
         adCommon(asc, st, "e").
+        IF AOP_ON { aop_k(24). }
         adSweep(adAllE).
+        IF AOP_ON { aop_k(25). }
     } ELSE {
         IF st["s1"] { adTraj1(asc, st). }
         ELSE IF st:HASKEY("vl") { adTrajR2(asc, st). }
         ELSE { adTraj2(asc, st). }
+        IF AOP_ON { aop_k(23). }
         adCommon(asc, st, "").
+        IF AOP_ON { aop_k(24). }
         adSweep(adAll).
+        IF AOP_ON { aop_k(25). }
     }
 }
 
@@ -1653,6 +1663,8 @@ FUNCTION adCsSetup {                        // adInit's end: the slots and table
     }
     SET adCsOn TO TRUE.
     SET AD_CS_STATE TO "C#".
+    SET adCsS TO ADDONS:KALS:HASSUFFIX("ADDRAWS").
+    IF adCsS { SET adCsK TO LIST(CONSTANT:G0, CONSTANT:ATMTOKPA). SET AD_CS_STATE TO "C# (reads in C#)". }
 }
 
 // One update's game reads (adState's, adRpy's, adTraj2's, adTrajR2's, adEng's) and the other libraries' calls, at once, for
@@ -1691,9 +1703,8 @@ FUNCTION adCsIn {
     IF asc:HASKEY("rl") { SET rl TO asc["rl"]. }
     IF rl:LENGTH > 0 {
         LOCAL sm IS asc_sample(asc["fr"], now).
-        LOCAL aw IS VXCL(sm[1], sm[1] - asc_rotz(rl["ef"], rl["w"] * met)):NORMALIZED.
         inp:ADD(TRUE).
-        inp:ADD(VDOT(sm[2] - asc_rtls_wxr(rl, sm[1]), aw)).
+        inp:ADD(-asc_rtls_vhh(rl, met, sm[1], sm[2])).      // VH = -VHH (+ away from the site, the TRAJ display's axis)
         inp:ADD(asc_rtls_vline(rl, met, sm[1], sm[2], 0)).
     } ELSE { inp:ADD(FALSE). inp:ADD(0). inp:ADD(0). }
     LOCAL fc IS SHIP:FACING.
@@ -1745,10 +1756,52 @@ FUNCTION adCsIn {
     RETURN inp.
 }
 
+// ADDRAWS' hand-over (T1368): the game reads adCsIn does are made in C# from SHIP and asc (coproc/AdIn.cs); kOS gives only
+// the time, SHIP, the RTLS reads (asc_rtls_*), the asc_abr_site sites (they need VI), asc_burnable and asc_rtls_dt_pitch (odd
+// updates). Same values, same order of the kOS-only calls as adCsIn.
+FUNCTION adCsIn2 {
+    PARAMETER asc.
+    LOCAL now IS TIME:SECONDS.
+    LOCAL met IS 0.
+    IF asc["t_lo"] >= 0 { SET met TO now - asc["t_lo"]. }
+    LOCAL ph IS asc["phase"].
+    LOCAL s1 IS ph = "PAD" OR ph = "STAGE1".
+    adEngIds(asc["ssme"]).
+    IF s1 { adSrbIds(asc["srbs"]). }
+    LOCAL rl IS LEXICON().
+    IF asc:HASKEY("rl") { SET rl TO asc["rl"]. }
+    LOCAL hasR IS FALSE.
+    LOCAL vh IS 0.
+    LOCAL vl IS 0.
+    IF rl:LENGTH > 0 {
+        LOCAL sm IS asc_sample(asc["fr"], now).
+        SET hasR TO TRUE.
+        SET vh TO -asc_rtls_vhh(rl, met, sm[1], sm[2]).      // VH = -VHH (+ away from the site, the TRAJ display's axis)
+        SET vl TO asc_rtls_vline(rl, met, sm[1], sm[2], 0).
+    }
+    LOCAL s1t IS "".
+    LOCAL s2t IS "".
+    LOCAL s3t IS "".
+    IF asc:HASKEY("abr") {
+        LOCAL vift IS SHIP:VELOCITY:ORBIT:MAG / AD_FT.
+        SET s1t TO asc_abr_site(1, vift * AD_FT).
+        SET s2t TO asc_abr_site(2, vift * AD_FT).
+        SET s3t TO asc_abr_site(3, vift * AD_FT).
+    }
+    LOCAL bu IS 0.
+    LOCAL dtp IS 0.
+    IF MOD(adCyc, 2) <> 0 {
+        IF NOT s1 AND asc["t_meco"] < 0 AND asc["et_full"] > 0 { SET bu TO asc_burnable(asc["ssme"]). }
+        IF rl:LENGTH > 0 { SET dtp TO asc_rtls_dt_pitch(). }
+    }
+    RETURN LIST(now, SHIP, hasR, vh, vl, s1t, s2t, s3t, bu, dtp, adCsK).
+}
+
 FUNCTION adCsDraw {                         // TRUE: C# drew this update; FALSE: kOS draws it (a failure)
     PARAMETER asc.
-    LOCAL inp IS adCsIn(asc).
-    LOCAL ops IS ADDONS:KALS:ADDRAW(asc, inp).
+    LOCAL ops IS 0.
+    IF adCsS { SET ops TO ADDONS:KALS:ADDRAWS(asc, adCsIn2(asc)). }
+    ELSE { SET ops TO ADDONS:KALS:ADDRAW(asc, adCsIn(asc)). }
     IF ops:ISTYPE("String") {               // nothing was written: kOS draws this update
         adCsOff("ADDRAW: " + ops).
         RETURN FALSE.

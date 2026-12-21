@@ -5,11 +5,11 @@
 // The engines are read here (fv / fs / av, the OMS RM, the gimbal mode), the C# returns the end, the throttle, the steering line and the
 // events; the logs, o2qAimTv, o2qFfo, o2qBurnRow, the end flow are ops2q's own functions. PEG 4 / PEG 8: kOS re-solves VGO between the DLL's
 // Sense and Decide (o2p4Cycle / o2p8Shot, unchanged), the DLL takes it back with O2BURNSETVGO.
-// Off in the release: ops2q.ks arms it at the ignition only when O2BN_ENABLE (below) is TRUE; FALSE = ops2q's own kOS tick flies. Needs ops2q.ks's functions and globals (o2qB, o2qThr,
+// On in the release: ops2q.ks arms it at the ignition only when O2BN_ENABLE (below) is TRUE; FALSE = ops2q's own kOS tick flies. Needs ops2q.ks's functions and globals (o2qB, o2qThr,
 // o2qLogLine, o2qAimTv, o2qFfo, o2qBurnRm, o2qBurnRow, o2qGdLost, o2qGdEdge, o2qGmMode ...) and lib_o2peg / lib_o2line: load AFTER them.
 // tests/o2burn_offline flies o2qBurnTick (verbatim from ops2q.ks) and this on the same closed-loop burns in the offline kOS VM, with the
 // real C# behind ADDONS:KALS, and asserts every tick's effects equal.
-IF NOT (DEFINED O2BN_ENABLE) { GLOBAL O2BN_ENABLE IS FALSE. }                 // TRUE = ops2q arms the DLL's burn tick at the ignition (the one-place switch; FALSE = ops2q's own tick, as before)
+IF NOT (DEFINED O2BN_ENABLE) { GLOBAL O2BN_ENABLE IS TRUE. }                  // TRUE = ops2q arms the DLL's burn tick at the ignition (the one-place switch; FALSE = ops2q's own tick, as before)
 GLOBAL o2bnOn IS FALSE.                      // the DLL flies this burn
 GLOBAL O2BN_FAIL IS "".                      // why the C# path was dropped (the log line's text), "" = not dropped
 

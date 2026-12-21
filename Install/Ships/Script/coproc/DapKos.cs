@@ -35,6 +35,7 @@ namespace KalsCoproc
         public int Ticks = 0;
         public DapHost(DapVecIn i, DapVecOut o) { vin = i; vout = o; }
         public Func<string> FtCols { set { dap.ftCols = value; } }     // the csv's SockFarTrim columns (KalsAddon.Far.cs)
+        public Func<Structure, double> ElvRb { set { dap.elvRb = value; } }     // T1299: an elevon's measured position (KalsAddon.DapRb.cs)
 
         // one tick: the outputs list (dapCsTick applies it), or a string when it failed (nothing written to kOS)
         public Structure Tick(ICpu cpu, ListValue inp)

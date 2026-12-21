@@ -13,6 +13,11 @@ namespace KalsCoproc
         partial void RegisterAd()
         {
             adHost = AdReg.Register(shared.Cpu, (n, s) => AddSuffix(n, s), o => ((kOS.Suffixed.Vector)o).ToVector3D(), null);
+            AddSuffix("ASCEOW", new kOS.Safe.Encapsulation.Suffixes.TwoArgsSuffix<Structure, Lexicon, ListValue>((asc, ext) =>
+            {
+                try { return AscPre.Watch(asc, ext); }
+                catch (System.Exception) { return new StringValue("ERR"); }     // T1378: kOS runs its own detector this pass (nothing was written)
+            }));
         }
     }
 }

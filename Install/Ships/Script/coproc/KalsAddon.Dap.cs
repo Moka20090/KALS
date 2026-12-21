@@ -17,6 +17,7 @@ namespace KalsCoproc
         {
             dapHost = new DapHost(s => ((kOS.Suffixed.Vector)s).ToVector3D(), v => new kOS.Suffixed.Vector(v));
             dapHost.FtCols = () => FtGroundCols(shared.Vessel);
+            dapHost.ElvRb = ElvReadBack;      // T1299: the elevons' measured positions for the stuck-surface feed-forward
             AddSuffix("DAPTICK", new OneArgsSuffix<Structure, ListValue>(l => dapHost.Tick(shared.Cpu, l)));
             AddSuffix("DAPERROR", new Suffix<StringValue>(() => new StringValue(dapHost.Error)));
             AddSuffix("DAPREADY", new Suffix<BooleanValue>(() => BooleanValue.True));

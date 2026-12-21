@@ -22,6 +22,9 @@
 //         changes the parameters and I-hat only (the state kept: bumpless at SRB separation).
 //     ADDONS:KALS:ASCDAPTGT(Direction, LIST(wff, eff, aff)) -> 0: the target (kOS's raw frame) and its rate (rad/s), the
 //         ramp's lag (rad) and its acceleration (rad/s2), raw vectors. With no target for TGT_TMAX s the DAP lets go.
+//     ADDONS:KALS:ASCDAPPASS(asc, LIST(dir, t, wmax deg/s)) -> 0 / 1: asc_csd_pass's rate + target in one call (AscDapPass.cs, T1381).
+//     ADDONS:KALS:ASCCSSIN(ascCss, LIST(dir, t, tau, phase, wp, wr, sw, s1cLen, allow, en)) -> 0 / 1 / 2: ascCssTgt + the T1322 key test (AscCssIn.cs, T1382); 2 = error, nothing written.
+//     ADDONS:KALS:ASCCSSKEY(LIST(phase, wp, wr, sw, s1cLen, allow, en)) -> 0: the no-op pass key (empty list: forget it).
 //     ADDONS:KALS:ASCDAPOFF -> TRUE: released (FBW3, FBWOFF and YAWJETAXES(FALSE) release it too), its log closed.
 //     ADDONS:KALS:ASCDAPSTATE -> LIST(on, engines, saturated ticks, error deg (pitch, roll, yaw), rate deg/s, the inputs,
 //         ticks, why released, mass t).
@@ -68,6 +71,29 @@ namespace KalsCoproc
                 asdWff = AsdV(l, 0); asdEff = AsdV(l, 1); asdAff = AsdV(l, 2);
                 asdTgtT = Planetarium.GetUniversalTime();
                 return ScalarValue.Create(0);
+            }));
+            AddSuffix("ASCDAPPASS", new TwoArgsSuffix<ScalarValue, Lexicon, ListValue>((asc, a) =>
+            {
+                try
+                {
+                    Quaternion nq; Vector3d wf;
+                    AscDapPass.Run(asc, a, out nq, out wf);     // T1381: throws before any write
+                    asdTgt = nq;
+                    asdWff = new V3(wf.x, wf.y, wf.z); asdEff = new V3(0, 0, 0); asdAff = asdEff;
+                    asdTgtT = Planetarium.GetUniversalTime();
+                    return ScalarValue.Create(0);
+                }
+                catch (Exception) { return ScalarValue.Create(1); }     // kOS runs its own body this pass
+            }));
+            AddSuffix("ASCCSSIN", new TwoArgsSuffix<ScalarValue, Lexicon, ListValue>((c, a) =>
+            {
+                try { return ScalarValue.Create(AscCssIn.Run(c, a)); }     // T1382: throws before any write
+                catch (Exception) { return ScalarValue.Create(2); }       // kOS runs ascCssTgt and its key test this pass
+            }));
+            AddSuffix("ASCCSSKEY", new OneArgsSuffix<ScalarValue, ListValue>(l =>
+            {
+                try { AscCssIn.Key(l); return ScalarValue.Create(0); }
+                catch (Exception) { return ScalarValue.Create(1); }
             }));
             AddSuffix("ASCDAPOFF", new Suffix<BooleanValue>(() => { AsdOff("ASCDAPOFF"); return new BooleanValue(true); }));
             AddSuffix("ASCIHAT", new OneArgsSuffix<ListValue, ListValue>(l => AsdIhat(shared.Vessel, l)));

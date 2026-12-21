@@ -53,6 +53,9 @@ GLOBAL LG_NROW IS 0.
 GLOBAL LG_DONE IS FALSE.
 GLOBAL LG_SHOW IS lgProg = "".  // the terminal line only when no program owns the screen
 GLOBAL LG_SHOWN IS 0.
+GLOBAL LG_CS IS FALSE.          // the rows built and written by the DLL (ADDONS:KALS:ASCLOGTICK, coproc/KalsAddon.AscLog.cs): set below
+GLOBAL LG_CHECK IS EXISTS("0:/logs/ascent_log_check.flag").   // CHECK mode: this file's lgTick runs too (the real files); the DLL
+GLOBAL LG_LAST IS "".           // writes its own (.cs) copies and compares its row with this one (kOS's, CHECK mode only), logged in KSP.log
 
 LOCAL lgN IS ROUND(TIME:SECONDS).
 UNTIL NOT EXISTS("0:/logs/ascent_" + lgN + ".csv") { SET lgN TO lgN + 1. }
@@ -196,7 +199,7 @@ FUNCTION lgTick {
     ELSE IF stat = "SUB_ORBITAL" { SET sc TO 2. }
     ELSE IF stat = "ORBITING" { SET sc TO 3. }
 
-    LG_ROWS:ADD(LIST(ROUND(now, 3), ROUND(met, 3), sc, stg,
+    LOCAL lgRow IS LIST(ROUND(now, 3), ROUND(met, 3), sc, stg,
         ROUND(SHIP:LATITUDE, 6), ROUND(SHIP:LONGITUDE, 6), ROUND(SHIP:ALTITUDE, 2), ROUND(ALT:RADAR, 2),
         ROUND(VDOT(vsrf, nv), 3), ROUND(VDOT(vsrf, ev), 3), ROUND(VDOT(vsrf, upv), 3), ROUND(vv:MAG, 3),
         ROUND(SHIP:MASS, 4), ROUND(thrS, 2), ROUND(thrM, 2), ROUND(avlM, 2), ROUND(thrO, 3), ROUND(thrX, 3),
@@ -208,7 +211,9 @@ FUNCTION lgTick {
         ROUND(fdv[0], 3), ROUND(fdv[1], 4), ROUND(fdv[2], 4), ROUND(fdv[3], 4), ROUND(fdv[4], 4),
         ROUND(fdv[5], 4), ROUND(fdv[6], 4),
         ROUND(solid, 2), ROUND(lh2, 1), ROUND(ox, 2), ROUND(lf, 2),
-        ROUND(SHIP:APOAPSIS, 1), ROUND(SHIP:PERIAPSIS, 1)):JOIN(",") + "," + lgGimbals() + "," + ROUND(mono, 3)).
+        ROUND(SHIP:APOAPSIS, 1), ROUND(SHIP:PERIAPSIS, 1)):JOIN(",") + "," + lgGimbals() + "," + ROUND(mono, 3).
+    LG_ROWS:ADD(lgRow).
+    IF LG_CHECK { SET LG_LAST TO lgRow. }
     SET LG_NROW TO LG_NROW + 1.
 
     IF (LG_SSME_RAN AND NOT LG_SSME_ON AND now - LG_SSME_OFF_T >= LG_END_S) OR met > LG_MAX_MET {
@@ -222,6 +227,22 @@ FUNCTION lgTick {
     }
     IF stat = "PRELAUNCH" AND thrS + thrM + thrO < 1 { RETURN LG_STEP_PAD. }
     RETURN LG_STEP.
+}
+
+// the DLL's tick: the row, the events and the stop rule in C# (the same text as lgTick: CHECK mode proves it). Returns the
+// next interval, or -1 when the DLL failed (LG_CS off: lgTick, kOS's twin, takes over from the next tick)
+FUNCTION lgCsTick {
+    LOCAL lgR IS ADDONS:KALS:ASCLOGTICK(LG_LAST).
+    IF NOT lgR:ISTYPE("List") { SET LG_CS TO FALSE. RETURN -1. }
+    IF NOT LG_CHECK {
+        SET LG_NROW TO lgR[2].
+        IF lgR[1] { SET LG_DONE TO TRUE. }
+        IF LG_SHOW AND TIME:SECONDS - LG_SHOWN >= 1 {
+            PRINT "ascent_log  MET " + ROUND(MISSIONTIME) + "  rows " + LG_NROW + "  " + LG_CSV + "          " AT (0, 0).
+            SET LG_SHOWN TO TIME:SECONDS.
+        }
+    }
+    RETURN lgR[0].
 }
 
 // ---- the setup file ----
@@ -245,6 +266,12 @@ IF lgProg <> "" AND CONFIG:IPU < 2000 {
 }
 LOG "EVENTS:" TO LG_TXT.
 LOG LG_HEAD TO LG_CSV.
+IF ADDONS:AVAILABLE("KALS") { IF ADDONS:KALS:HASSUFFIX("ASCLOGTICK") { SET LG_CS TO TRUE. } }
+IF LG_CS {
+    LOCAL lgSfx IS CHOOSE ".cs" IF LG_CHECK ELSE "".       // CHECK mode: the DLL's own copies, beside the real files
+    IF ADDONS:KALS:ASCLOGSETUP(LIST(LG_CSV + lgSfx, LG_TXT + lgSfx, LG_STEP, LG_STEP_PAD, LG_FD_DT, LG_END_S, LG_MAX_MET, LG_FLUSH,
+        LG_WAXIS:X, LG_WAXIS:Y, LG_WAXIS:Z, LG_WMAG, LG_J2, LG_R_J2, LG_J2_ON, LG_HEAD)) <> "" { SET LG_CS TO FALSE. }
+}
 
 // the lines only when no program owns the screen (LG_SHOW: RUN ascent_log. alone; not under ops1q), as the status
 // line
@@ -255,9 +282,25 @@ IF LG_SHOW {
 }
 
 GLOBAL LG_NEXT IS TIME:SECONDS.
+IF NOT (DEFINED AOP_ON) { GLOBAL AOP_ON IS FALSE. }   // T1383: the trigger meter (AOP_ON only; ops1q aop_log writes the lg field of #opt)
+IF NOT (DEFINED AOP_XS) { GLOBAL AOP_XS IS LIST(0, 0, 0, 0, 0, 0). }   // T1383: opcodes per extra trigger: 0 lg trigger whole, 1 lgCsTick, 2 lgTick
+IF NOT (DEFINED AOP_XN) { GLOBAL AOP_XN IS LIST(0, 0, 0, 0, 0, 0). }   // calls
+IF NOT (DEFINED AOP_XP) { GLOBAL AOP_XP IS LIST(0, 0, 0, 0, 0, 0). }   // opcodes used in the tick before the trigger started
 WHEN TIME:SECONDS >= LG_NEXT THEN {
-    SET LG_NEXT TO LG_NEXT + lgTick().
+    LOCAL aopo IS 0. IF AOP_ON { SET aopo TO OPCODESLEFT. SET AOP_XP[0] TO AOP_XP[0] + CONFIG:IPU - aopo. }
+    LOCAL aopc IS 0.
+    LOCAL lgDt IS -1.
+    IF AOP_ON { SET aopc TO OPCODESLEFT. }
+    IF LG_CS AND NOT LG_CHECK { SET lgDt TO lgCsTick(). }
+    IF AOP_ON { SET AOP_XS[1] TO AOP_XS[1] + aopc - OPCODESLEFT. SET AOP_XN[1] TO AOP_XN[1] + 1. SET aopc TO OPCODESLEFT. }
+    IF lgDt < 0 {
+        SET lgDt TO lgTick().
+        IF AOP_ON { SET AOP_XS[2] TO AOP_XS[2] + aopc - OPCODESLEFT. SET AOP_XN[2] TO AOP_XN[2] + 1. SET aopc TO OPCODESLEFT. }
+        IF LG_CS { lgCsTick(). IF AOP_ON { SET AOP_XS[1] TO AOP_XS[1] + aopc - OPCODESLEFT. SET AOP_XN[1] TO AOP_XN[1] + 1. } }
+    }
+    SET LG_NEXT TO LG_NEXT + lgDt.
     IF LG_NEXT < TIME:SECONDS { SET LG_NEXT TO TIME:SECONDS. }
+    IF AOP_ON { SET AOP_XS[0] TO AOP_XS[0] + aopo - OPCODESLEFT. SET AOP_XN[0] TO AOP_XN[0] + 1. }
     RETURN NOT LG_DONE.
 }
 

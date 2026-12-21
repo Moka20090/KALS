@@ -519,27 +519,31 @@ FUNCTION bgl_point3 {                    // a 3EO now at (la, lo) deg, ground he
                                          // the cutoff is now), each site's margin between the flat and the nominal set by gm
                                          // (bgl_g3f): LIST(margin km, key); GREEN at
   LOCAL best IS LIST(ASC_BGL_NONE, "NONE").   // a margin >= 0 (as the windows of bgl_point's sweep); its own widening
+  LOCAL f IS bgl_g3f(vi, gm).
+  FOR st IN ASC_BGL_SITES { SET best TO bgl_p3_site(la, lo, hd, vi, f, st, best). }
+  RETURN best.
+}
+
+FUNCTION bgl_p3_site {                   // T1364: bgl_point3's one site (f = bgl_g3f): the better of best and this site's LIST(margin km, key);
+  PARAMETER la, lo, hd, vi, f, st, best. // the ASC_BGL_PUSH3 widening around it only (the 3EO line spreads the sites over passes)
   LOCAL pw IS LIST(ASC_BGL_PUSH, ASC_BGL_RELPUSH, ASC_BGL_VIPUSH).   // (ASC_BGL_PUSH3), the 2EO's put back after it
   SET ASC_BGL_PUSH TO ASC_BGL_PUSH3[0].
   SET ASC_BGL_RELPUSH TO ASC_BGL_PUSH3[1].
   SET ASC_BGL_VIPUSH TO ASC_BGL_PUSH3[2].
-  LOCAL f IS bgl_g3f(vi, gm).
-  FOR st IN ASC_BGL_SITES {
-    LOCAL gd IS bgl_gc(la, lo, st[1], st[2]).
-    LOCAL rl IS bgl_wrap(gd[1] - hd).
-    LOCAL mn IS bgl_margin(ASC_BGL_BR3, vi, rl, gd[0]).
-    LOCAL mf IS bgl_margin(ASC_BGL_BR3F, vi, rl, gd[0]).
-    LOCAL mg IS mf + f * (mn - mf).
-    IF mn <= ASC_BGL_NONE OR mf <= ASC_BGL_NONE {   // a set with no span on that bearing: the other only where it weighs more
-      SET mg TO ASC_BGL_NONE.
-      IF mn > ASC_BGL_NONE AND f > 0.5 { SET mg TO mn. }
-      IF mf > ASC_BGL_NONE AND f < 0.5 { SET mg TO mf. }
-    }
-    IF mg > best[0] { SET best TO LIST(mg, st[0]). }
+  LOCAL gd IS bgl_gc(la, lo, st[1], st[2]).
+  LOCAL rl IS bgl_wrap(gd[1] - hd).
+  LOCAL mn IS bgl_margin(ASC_BGL_BR3, vi, rl, gd[0]).
+  LOCAL mf IS bgl_margin(ASC_BGL_BR3F, vi, rl, gd[0]).
+  LOCAL mg IS mf + f * (mn - mf).
+  IF mn <= ASC_BGL_NONE OR mf <= ASC_BGL_NONE {   // a set with no span on that bearing: the other only where it weighs more
+    SET mg TO ASC_BGL_NONE.
+    IF mn > ASC_BGL_NONE AND f > 0.5 { SET mg TO mn. }
+    IF mf > ASC_BGL_NONE AND f < 0.5 { SET mg TO mf. }
   }
   SET ASC_BGL_PUSH TO pw[0].
   SET ASC_BGL_RELPUSH TO pw[1].
   SET ASC_BGL_VIPUSH TO pw[2].
+  IF mg > best[0] { RETURN LIST(mg, st[0]). }
   RETURN best.
 }
 

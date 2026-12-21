@@ -663,6 +663,7 @@ FUNCTION ard_srch_reset {
   SET S["tls"] TO tls.                     // the rank's sites
   IF nrun < 2 OR sel = "RTLS" OR sel = "CONT" OR NOT ASC_ARD_ON { SET S["ph"] TO 3. RETURN. }
   SET S["lv"] TO ard_levels(S, nrun, sel, site, tls).
+  SET ardRev TO ardRev + 1.
   FOR x IN S["lv"] { SET x["nq"] TO ASC_ARD_NEVER_Q. }   // a new path: a never-reached TAL rescans fully
   SET S["nrun"] TO nrun.
   SET S["sel"] TO sel.
@@ -1060,6 +1061,7 @@ FUNCTION ard_lv_never {                   // no rise along the path: off the sca
 
 FUNCTION ard_lv_end {                     // a level done: its note, its log line, the next level
   PARAMETER S, lv, nt.
+  SET ardRev TO ardRev + 1.
   SET lv["note"] TO nt.
   SET lv["nc"] TO lv["nc"] + 1.
   S["msg"]:ADD(lv["key"] + "," + lv["tb"] + "," + lv["vb"] + "," + nt + "," + S["k0"] + "," + S["pts"]:LENGTH + ","
@@ -1073,6 +1075,9 @@ FUNCTION ard_lv_end {                     // a level done: its note, its log lin
 // THE VI LATCH: a level is latched once the VI (vi, m/s) reaches its boundary VI, not once the MET reaches its
 // predicted MET, so a craft slower than the I-loads has no pad boundary marked passed before a search in flight checked
 // it (a faster one latches at its own VI). ASC_ARD_LATCH_VI FALSE or no vi given = the MET latch.
+// the revision of the levels' marks and latches for ops1q's asc_ard_apply (its cache): +1 wherever a level's vb / lat changes or the
+// list of levels is replaced (ard_lv_end, ard_srch_reset, padcs_apply_ard (ardcs_apply calls it), and ops1q where it swaps the search)
+GLOBAL ardRev IS 0.
 GLOBAL ASC_ARD_LATCH_VI IS TRUE.
 FUNCTION ard_apply_b {
   PARAMETER S, b, met, vi IS -1.

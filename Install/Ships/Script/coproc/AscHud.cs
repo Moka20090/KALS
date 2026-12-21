@@ -106,7 +106,7 @@ namespace KalsCoproc
             if (Has(asc, "oms")) foreach (Structure en in Ls(K(asc, "oms"))) f = f + D(Suf(en, "THRUST"));
             w[REC + "nzm"] = ScalarValue.Create(f / (D(a[MASS]) * D(a[G0])));
             w[REC + "phase"] = new StringValue(ss ? "SPLIT-S" : ab != "" ? ab : SEq(ph, "PAD") ? "" : s1 ? "STG 1" : "STG 2");
-            // the speed tape: 0 KEAS, 2 VHH, else 1 VI
+            // the speed tape: 0 KEAS, 2 VHH (-VHH, + away from the site, read from the game; the console's VHH is asc_rtls_vhh, + toward), else 1 VI
             int m = 1;
             if (s1 || SEq(ab, "CONT") || ss) m = 0;
             else if (SEq(ab, "RTLS") && Lx(K(asc, "rl")).Count > 0) m = 2;
@@ -115,6 +115,7 @@ namespace KalsCoproc
                 w["hdSpdMode"] = ScalarValue.Create(m);
                 w["hdTapeKK"] = ScalarValue.Create(-99999);
             }
+            // the tape's VHH (m == 2): -VHH, + away from the site, the same as RTLS TRAJ 2's VH
             if (m == 2) w["hdSpdV"] = ScalarValue.Create(-Vector3d.Dot(vs, Vector3d.Exclude(vin(a[SUP]), vin(a[SITE])).normalized));
             else w["hdSpdV"] = ScalarValue.Create(D(a[VO]));
             // asc_hud_pl: the running SSMEs' mean power level, actual and commanded

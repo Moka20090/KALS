@@ -27,7 +27,7 @@
 //             gpcSwapSpare / gpcRestart; the legends never change.
 //  Only the types the host can fly (flFlyable) are offered.
 //  The host: flInit() + flReg(...) for its codes, fuiBoot(reset), fuiInit(x, y) (or lazily: fuiToggle builds it), fuiTick(met, tig,
-//  randOk) in its loop, fuiToggle() on its "!" button, fuiClose() at its end. FUI_SAY: obsolete (the answers stay in the failure window), never called.
+//  randOk) in its loop (OPS 1: fuiPass, the schedule each pass and the window's work on the FUI_DT grid), fuiToggle() on its "!" button, fuiClose() at its end. FUI_SAY: obsolete (the answers stay in the failure window), never called.
 //  Names fui* / FUI_*. Needs lib_guistyle.ks and lib_fail.ks.
 // ============================================================================
 RUNONCEPATH("0:/lib/lib_guistyle.ks").
@@ -76,6 +76,8 @@ IF NOT (DEFINED FUI_GUI) {
     GLOBAL FUI_LAST IS -1.                   // the game time of fuiTick's last call (RAND's dt)
     GLOBAL FUI_RUN IS FALSE.                 // fuiStart's trigger runs while this is TRUE
     GLOBAL FUI_NEXT IS 0.                    // the real time of the trigger's next fuiTick
+    GLOBAL FUI_GNEXT IS 0.                   // T1320: the real time of fuiPass's next window pass (the ascent loop's grid)
+    GLOBAL FUI_QSIG IS LIST("", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "").   // T1320: fuiSig's text while nothing stands, by its inputs (the three switches, a GPC slot built): see fuiSig
     GLOBAL FUI_GMOD IS LIST().               // the GPC slots' modules (empty where the host flies no GPC failure)
     GLOBAL FUI_GVIS IS LIST().               // each slot shown (TRUE) / hidden
     GLOBAL FUI_SMOD IS 0.                    // The SET slot's module (PAIR 1-2 / PAIR 3-4 / BFS ENGAGE; DPS 04 / DPS 05), built where the host flies DPS 04
@@ -390,6 +392,10 @@ FUNCTION fuiClose {
     IF FUI_MADE { FUI_GUI:HIDE(). FUI_GUI:DISPOSE(). SET FUI_MADE TO FALSE. SET FUI_GUI TO 0. FUI_KEYS:CLEAR(). FUI_SCR:CLEAR(). FUI_TXT:CLEAR(). FUI_GMOD:CLEAR(). FUI_GVIS:CLEAR(). FUI_GSL:CLEAR(). SET FUI_SHAS TO FALSE. SET FUI_SVIS TO FALSE. FUI_GREY:CLEAR(). SET FUI_GR TO FALSE. }
     gpcClose().
 }
+FUNCTION fuiHandOn {                         // the pages go to the next program (lib_ascdisp adAdopt): an OPEN window stays up as it is (place, builder, keys), the program after takes it on (its fuiStart trigger); a hidden one closes as fuiClose does
+    IF fuiShown() { SET FUI_DIRTY TO TRUE. gpcClose(). }
+    ELSE { fuiClose(). }
+}
 
 // ---- SIMSUP (the DLL's latch; the planner is the DLL's: lib_fail's flSim*)
 FUNCTION fuiRt { IF FUI_RTFAKE >= 0 { RETURN FUI_RTFAKE. } RETURN uiRt(). }
@@ -663,6 +669,7 @@ FUNCTION fuiActAns {                         // An ACTIVE-window key's answer (F
     ELSE { SET FUI_FXMSG TO "". }
 }
 FUNCTION fuiViewSig {                        // What the ACTIVE screen shows that changes with time or the host's rules: each fix's seconds left, the refusal on show, the cursor entry's guard
+    IF FL_ACTIVE:LENGTH = 0 { RETURN CHOOSE "/1/" IF FUI_FXMSG <> "" AND flUt() < FUI_FXUT ELSE "/0/". }   // T1320: no failure standing = no fix left, no guard: the same text as below, without building it
     LOCAL s IS "".
     FROM { LOCAL k IS 0. } UNTIL k >= FL_ACTIVE:LENGTH STEP { SET k TO k + 1. } DO { SET s TO s + flFixLeft(k) + ",". }
     RETURN s + "/" + (CHOOSE 1 IF FUI_FXMSG <> "" AND flUt() < FUI_FXUT ELSE 0) + "/" + flFixGuard(FUI_CUR).
@@ -764,7 +771,17 @@ FUNCTION fuiHas { RETURN FL_HAND:LENGTH > 0. }          // the host registered s
 FUNCTION fuiSchedOn { RETURN FUI_SCHED. }
 FUNCTION fuiRandOn { RETURN FUI_RAND. }
 FUNCTION fuiRandScale { RETURN FUI_SCALES[FUI_SC]. }
-FUNCTION fuiSig { RETURN FL_ACTIVE:LENGTH + "/" + FL_ROWS:LENGTH + "/" + flPending() + "/" + FUI_SCHED + FUI_RAND + FUI_SIM + (CHOOSE "/" + gpcSigNow() IF FUI_GMOD:LENGTH > 0 ELSE ""). }
+FUNCTION fuiSigBuild { RETURN FL_ACTIVE:LENGTH + "/" + FL_ROWS:LENGTH + "/" + flPending() + "/" + FUI_SCHED + FUI_RAND + FUI_SIM + (CHOOSE "/" + gpcSigNow() IF FUI_GMOD:LENGTH > 0 ELSE ""). }
+// T1320: with no failure standing, no row listed and the BFS not flying, that text depends on the three switches and on whether a GPC slot is built
+// alone (flPending is 0; gpcSigNow's strips and keys are all empty, its BFS display "" ): built once for each of those 16 inputs, then looked up
+FUNCTION fuiSig {
+    IF FL_ACTIVE:LENGTH = 0 AND FL_ROWS:LENGTH = 0 AND NOT GPC_BFS {
+        LOCAL qk IS (CHOOSE 1 IF FUI_SCHED ELSE 0) + (CHOOSE 2 IF FUI_RAND ELSE 0) + (CHOOSE 4 IF FUI_SIM ELSE 0) + (CHOOSE 8 IF FUI_GMOD:LENGTH > 0 ELSE 0).
+        IF FUI_QSIG[qk] = "" { SET FUI_QSIG[qk] TO fuiSigBuild(). }
+        RETURN FUI_QSIG[qk].
+    }
+    RETURN fuiSigBuild().
+}
 // each loop of the host: the keys, the schedule (SCHEDULE on: the rows due fire; the fixes always complete), RAND (randOk = the host
 // allows a random draw now: ops2q only in a burn), the redraw, the state saved when it changed. met = s since launch (a row's MET),
 // tig = s from the burn's ignition (FL_NOTIG = none). Returns the number of rows fired. fuiSched = its schedule + RAND part alone.
@@ -809,4 +826,16 @@ FUNCTION fuiTick {
     IF vs <> FUI_VSIG { SET FUI_VSIG TO vs. SET FUI_DIRTY TO TRUE. }
     IF FUI_DIRTY { fuiDraw(). }
     RETURN n.
+}
+// T1320 (B1): the OPS 1 loop's call (one pass a tick, WAIT 0). The schedule and RAND (fuiSched) run every pass, so a row due at a MET fires on the same
+// pass as before; the window's own work (SimRead, the keys, the GPC tick, the change tests, the redraw: fuiTick) runs on the FUI_DT real-time grid,
+// as fuiStart's trigger does it in OPS 3 / 6. A clock that went back (a new scene) restarts the grid at once.
+FUNCTION fuiPass {
+    PARAMETER met, tig IS FL_NOTIG, randOk IS TRUE.
+    LOCAL rt IS fuiRt().
+    IF rt >= FUI_GNEXT OR rt < FUI_GNEXT - FUI_DT - FUI_DT {
+        SET FUI_GNEXT TO (FLOOR((rt + 0.005) / FUI_DT) + 1) * FUI_DT - 0.005.   // The same fixed grid as fuiStart's, no drift
+        RETURN fuiTick(met, tig, randOk).
+    }
+    RETURN fuiSched(met, tig, randOk).
 }

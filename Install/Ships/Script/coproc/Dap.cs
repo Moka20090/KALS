@@ -45,6 +45,26 @@ namespace KalsCoproc
 
     public partial class Dap
     {
+        bool dBnc;      // T1146: the bounce hold (private: the kOS twin's global dBnc is not mirrored; it only matters while dCtc)
+        // T1299 (the owner's K435, T1297 fix B): THE STUCK-SURFACE FEED-FORWARD. C# only, private (the kOS twin has none).
+        // Each tick every elevon's measured position (elvRb: the live addon reads the surface's own actuator, KSP's
+        // currentDeployAngle or FAR's AoAcurrentFlap, in the DAP's degrees TED) is compared with the command written the tick
+        // before. More than FF_ERR deg off for FF_HOLD s = NOT FOLLOWING (cleared after FF_HOLD s back within FF_OK). Its
+        // missing deflection (this tick's command less its measured position) goes to the healthy elevon on ITS side: the
+        // orbiter's elevons are commanded as a left and a right pair, so the partner restores that side's lift, the pitch and
+        // the roll together, and the elevator no longer rolls the vehicle. Failure-isolated: it knows a surface only from its
+        // measured position, never from lib_fail / SimSup. Guards: it arms only after FF_HOLD s with all but one elevon within
+        // FF_OK of a command over 2 deg (a wrong read-back never arms it); more than two not following at once = the read-back
+        // is not believed (off for the flight, logged). Offline (the VM, the dry runs) elvRb is null: no feed-forward.
+        public Func<Structure, double> elvRb;
+        const double FF_ERR = 2, FF_OK = 1, FF_HOLD = 1;
+        readonly double[] ffCmd = new double[4], ffBadT = new double[4], ffGoodT = new double[4], ffRb = new double[4];
+        readonly bool[] ffStuck = new bool[4];
+        readonly double[] ffFrz = new double[4];      // T1353: the read-back where it was caught not following (it is following again only after it moves FF_ERR from there)
+        readonly double[] ffSgn = new double[4];      // T1351: each read-back's sign vs the command (0 = not learned yet; learned while unarmed from a command over FF_ERR: the stock currentDeployAngle came back -1 x the written deploy angle in flight)
+        bool ffHave, ffArmed, ffDead;
+        double ffArmT;
+        double ffDiagT; int ffDiagN;
         public const double NOWRITE = -1E9;
         public Func<string> ftCols;     // on the mains: SockFarTrim's terms as the csv's last seven columns (log only)
         public const string FT_NONE = ",,,,,,,";        // the seven columns empty (off the mains, no SockFarTrim)
@@ -392,6 +412,104 @@ namespace KalsCoproc
             if (g < 0) { return -e; }
             return e;
         }
+        // T1299: the stuck-surface feed-forward (see elvRb). c = this tick's elevon commands (changed here for a partner),
+        // s = their sides. The measured positions are compared with ffCmd, the commands written the tick before.
+        // T1353: the failure list's number (lib_flfx / Grd.cs: ELEVON 1..4 = left to right by the starboard coordinate, kept in entry [4]); the E-slot name when it is missing
+        static string ffName(ListValue elv, int i)
+        {
+            var e = (ListValue)elv[i];
+            if (e.Count < 5) { return e[2].ToString(); }
+            double y = Num(e[4]);
+            int rk = 1;
+            for (int j = 0; j < elv.Count; j++)
+            {
+                if (j == i) { continue; }
+                double yj = Num(((ListValue)elv[j])[4]);
+                if (yj < y || (yj == y && j < i)) { rk++; }
+            }
+            return rk.ToString();
+        }
+        void ffTick(ListValue elv, double[] c, double[] s, int n)
+        {
+            if (ffDead || n < 2) { return; }
+            double farK = 1;
+            if (Bool(env.Get("FAR_ON"))) { farK = Num(env.Get("FAR_DSIGN")); }     // FAR's field = FAR_DSIGN x the angle (lib_far surfSetAng)
+            int agree = 0, nRb = 0;
+            for (int i = 0; i < n; i++)
+            {
+                double r;
+                try { r = elvRb(((ListValue)elv[i])[0]); } catch (Exception) { r = double.NaN; }
+                if (double.IsNaN(r) || double.IsInfinity(r)) { ffRb[i] = double.NaN; ffBadT[i] = 0; continue; }
+                r = r * farK;
+                if (!ffArmed && ffSgn[i] == 0 && ffHave && Abs(ffCmd[i]) > FF_ERR)
+                {
+                    if (Abs(r - ffCmd[i]) < FF_OK) { ffSgn[i] = 1; } else if (Abs(r + ffCmd[i]) < FF_OK) { ffSgn[i] = -1; }
+                }
+                if (ffSgn[i] < 0) { r = -r; }
+                ffRb[i] = r;
+                nRb++;
+                if (!ffHave) { continue; }
+                double err = Abs(r - ffCmd[i]);
+                if (err > FF_ERR) { ffBadT[i] = ffBadT[i] + DT; } else { ffBadT[i] = 0; }
+                if (err < FF_OK) { if (Abs(ffCmd[i]) > FF_ERR && (!ffStuck[i] || Abs(r - ffFrz[i]) > FF_ERR)) { ffGoodT[i] = ffGoodT[i] + DT; } else if (!ffStuck[i]) { ffGoodT[i] = ffGoodT[i] + DT; } } else { ffGoodT[i] = 0; }      // T1353: a frozen surface at 0 under a command of 0..2 deg agrees by chance: not "following"
+                if (err < FF_OK && Abs(ffCmd[i]) > FF_ERR) { agree++; }
+                if (!ffStuck[i] && ffBadT[i] >= FF_HOLD)
+                {
+                    ffStuck[i] = true; ffFrz[i] = r; ffGoodT[i] = 0;
+                    if (ffArmed) { addMsg("ELEVON " + ffName(elv, i) + " NOT FOLLOWING (cmd " + KStr(Round(ffCmd[i], 1)) + ", at " + KStr(Round(r, 1)) + "): its side's other elevon takes its share"); }
+                }
+                else if (ffStuck[i] && ffGoodT[i] >= FF_HOLD)
+                {
+                    ffStuck[i] = false;
+                    if (ffArmed) { addMsg("ELEVON " + ffName(elv, i) + " following again: feed-forward off for it"); }
+                }
+            }
+            if (ffHave && !ffArmed && ffDiagN < 2)      // T1350: why it is not armed, logged twice (a flight showed neither the armed nor a NOT FOLLOWING text)
+            {
+                ffDiagT = ffDiagT + DT;
+                if (ffDiagT >= (ffDiagN == 0 ? 3 : 15))
+                {
+                    ffDiagN++;
+                    string rbs = "";
+                    for (int i = 0; i < n; i++) { rbs = rbs + (i > 0 ? " " : "") + (double.IsNaN(ffRb[i]) ? "NaN" : KStr(Round(ffRb[i], 1))) + "/" + KStr(Round(ffCmd[i], 1)); }
+                    addMsg("elevon read-back not armed yet: read " + nRb + " of " + n + ", agree " + agree + ", (at/cmd) " + rbs);
+                }
+            }
+            if (!ffArmed && ffHave && nRb == n)
+            {
+                if (agree >= n - 1) { ffArmT = ffArmT + DT; } else { ffArmT = 0; }
+                if (ffArmT >= FF_HOLD)
+                {
+                    ffArmed = true;
+                    addMsg("elevon read-back checked: stuck-surface feed-forward armed");
+                    for (int i = 0; i < n; i++) { if (ffStuck[i]) { addMsg("ELEVON " + ffName(elv, i) + " NOT FOLLOWING (at " + KStr(Round(ffRb[i], 1)) + "): its side's other elevon takes its share"); } }
+                }
+            }
+            if (ffArmed)
+            {
+                int nStuck = 0;
+                for (int i = 0; i < n; i++) { if (ffStuck[i]) { nStuck++; } }
+                if (nStuck > 2)
+                {
+                    ffDead = true;
+                    addMsg("ELEVON READ-BACK NOT BELIEVED (" + nStuck + " not following): stuck-surface feed-forward OFF");
+                }
+                else if (nStuck > 0)
+                {
+                    double[] add = new double[n];
+                    for (int k = 0; k < n; k++)
+                    {
+                        if (!ffStuck[k]) { continue; }
+                        int p = -1;
+                        for (int j = 0; j < n; j++) { if (j != k && !ffStuck[j] && s[j] * s[k] > 0) { p = j; break; } }
+                        if (p >= 0) { add[p] = add[p] + (c[k] - ffRb[k]); }      // its side's lift: the partner takes the missing deflection
+                    }
+                    for (int i = 0; i < n; i++) { if (add[i] != 0) { c[i] = clampV(c[i] + add[i], ELV_LIM); } }
+                }
+            }
+            for (int i = 0; i < n; i++) { ffCmd[i] = c[i]; }
+            ffHave = true;
+        }
         // setAng (l.634): the memo here; kOS writes (HASFIELD, SETFIELD, dLast[k]) -- slot = 0..3 E0..E3, 4 F, 5 R0, 6 R1
         void setAng(int slot, string k, double a)
         {
@@ -402,6 +520,12 @@ namespace KalsCoproc
                 if (lx.TryGetValue(new StringValue(k), out v) && Abs(Num(v) - a) < 0.01) { return; }
             }
             ang[slot] = a;
+        }
+        double rudHeld(string k)     // T1374: the frozen rudder half's angle = the DAP's last write to it (0 if none)
+        {
+            if (dLastCleared) return 0;
+            Structure v;
+            return ((Lexicon)dLast).TryGetValue(new StringValue(k), out v) ? Num(v) : 0;
         }
         void lockAxis(string fld, bool lockIt) { Act(DapAct.LOCK, fld, lockIt); }    // l.644 (kOS's)
         Structure BkRow(double i) { return ((ListValue)((ListValue)dBk)[(int)i]); }
@@ -766,9 +890,24 @@ namespace KalsCoproc
                     dSbTarget = dSbTarget >= mid ? SB_SPLIT_MIN : SB_CLOSE_MAX;
                 }
             }
-            dSbBase = dSbBase + clampV(dSbTarget - dSbBase, SB_RATE * DT);
-            if (dRudFail != 0) { dSbTarget = 0; dSbBase = 0; }      // No speedbrake with a rudder half failed (lib_dap.ks)
-            double sbx = tabLook(SBX_TAB, mach) * dSbBase;
+            double sbCap = 0;      // T1386 (K500b): the good half's brake share never passes the frozen half's read-back (its last write)
+            double sbEf = 0;
+            if (dRudFail == 0)
+            {
+                dSbHf = 0;
+                dSbBase = dSbBase + clampV(dSbTarget - dSbBase, SB_RATE * DT);
+            }
+            else      // A rudder half failed: the good half opens as half a speedbrake; dSbBase stays 0 (lib_dap.ks)
+            {
+                if (dRudFail == 2) { sbCap = Max(0, rudHeld("R1")); }
+                else if (dRudFail == 1) { sbCap = Max(0, rudHeld("R0")); }
+                if (dRudFail >= 3) { dSbTarget = 0; }
+                dSbHf = dSbHf + clampV(Max(0, Min(RUD_HALF_LIM, dSbTarget)) - dSbHf, SB_RATE * DT);
+                dSbHf = Min(dSbHf, sbCap);
+                dSbBase = 0;
+                if (!dGnd) { sbEf = dSbHf; }      // T1376: on the ground the good half flies the rudder alone
+            }
+            double sbx = tabLook(SBX_TAB, mach) * (dSbBase + 0.5 * sbEf);
 
             // ---- THE GROUND (l.1437)
             bool gdC = DAP_AUTO_GUID && dGdOn;
@@ -800,6 +939,7 @@ namespace KalsCoproc
                 {
                     dCtc = true;
                     dCtcElev = dElev;
+                    dGndTh = Min(th, BNC_TH_MAX);         // the bounce hold's attitude (T1146)
                     addMsg("CONTACT: the flare law held until the touchdown latch (attitude hold, elevator no more nose-up than "
                         + KStr(Round(dElev, 1)) + ")");
                 }
@@ -921,9 +1061,18 @@ namespace KalsCoproc
                 bool autoP = false;
                 // AUTO on the mains before the derotation: the latch's attitude held (GND_HOLD_*)
                 bool gndHold = dGnd && !dWong && !dDerot && !dCssP && DAP_AUTO_GUID && dGdOn;
+                // THE BOUNCE HOLD (T1146): in the contact mode (AUTO), the main gear back above BNC_FT after a contact: the attitude of the contact
+                // held with the elevator's full authority (an elevator capped no more nose-up than at the contact cannot stop the gear kick's rate)
+                bool bncNow = dCtc && !dCssP && (hudOk ? sHft > BNC_FT : dGdHm > BNC_FT * 0.3048) && !landed;
+                if (bncNow && !dBnc)
+                {
+                    addMsg("BOUNCE past " + KStr(BNC_FT) + " ft: attitude hold, theta " + KStr(Round(dGndTh, 1)) + " (the flare law back only above " + KStr(CTC_OFF_FT) + " ft)");
+                }
+                dBnc = bncNow;
                 if (dDerot) { qc = dDrQ; }
                 else if (dCssP) { qc = gs * STICK_P_SIGN * shapeP(gp, mach); }
                 else if (gndHold) { qc = clampV(GND_HOLD_K * Min(1, DAP_WARP_KT / (LOOP_P * DT)) * (dGndTh - th), GND_HOLD_QMAX); }
+                else if (bncNow) { qc = clampV(BNC_K * (dGndTh - th), BNC_QMAX); }   // the bounce hold (above)
                 else if (dGnd || dCtc || !dGdOn) { qc = 0; }
                 else
                 {
@@ -986,7 +1135,7 @@ namespace KalsCoproc
                     }
                 }
                 else { dChuteLiftT = 0; }
-                if (dCtc && !dCssP) { dElev = Max(dElev, Min(dCtcElev, elvLim)); }
+                if (dCtc && !dCssP && !bncNow) { dElev = Max(dElev, Min(dCtcElev, elvLim)); }
                 if (dHaveFlap && !dGnd && !dCtc)
                 {
                     double etrim = -dTrimE + sbx;
@@ -1026,6 +1175,11 @@ namespace KalsCoproc
                 else if (dClAct && dSbBase >= SB_SPLIT_MIN)
                 {
                     dRudC = clampV(dClUr, Max(0, RUD_HINGE_MAX - dSbBase));
+                }
+                else if (dRudFail != 0)      // T1376: a frozen half on the ground -- the good half keeps flying the rudder
+                {
+                    if (dClAct) { dRudC = clampV(dClUr, RUD_ONE_LIM); }
+                    else if (dCssR && Abs(gy) > YB_DB) { dRudC = RUD_ONE_LIM / RUD_ONE_K * clampV(gy, 1); }
                 }
                 dBetaC = 0;
             }
@@ -1156,7 +1310,7 @@ namespace KalsCoproc
             if (dYb > 0)
             {
                 double bk = Max(1, BRK_TORQUE_K);
-                double ybLim = (dYb == 1 ? YB_SPAN : (dClAct ? YB_AUTO_SPAN : 2 * YB_SPAN)) / bk;
+                double ybLim = ((dYb == 1 && dRudFail == 0) ? YB_SPAN : (dClAct ? YB_AUTO_SPAN : 2 * YB_SPAN)) / bk;   // T1376
                 if (dClAct)
                 {
                     dYbU = clampV(dClUb / bk, ybLim);
@@ -1201,10 +1355,19 @@ namespace KalsCoproc
 
             // ---- the surfaces (l.1767)
             var elv = (ListValue)dElv;
-            for (int i = 0; i < elv.Count; i++)
+            int nE = Math.Min(elv.Count, 4);
+            double[] eCmd = new double[nE], eSide = new double[nE];
+            for (int i = 0; i < nE; i++)
             {
                 var ev = (ListValue)elv[i];
-                setAng(i, ev[2].ToString(), clampV(dElev + Num(ev[1]) * dAil, ELV_LIM));
+                eSide[i] = Num(ev[1]);
+                eCmd[i] = clampV(dElev + eSide[i] * dAil, ELV_LIM);
+            }
+            if (elvRb != null) { ffTick(elv, eCmd, eSide, nE); }      // T1299: the stuck-surface feed-forward (live only)
+            for (int i = 0; i < nE; i++)
+            {
+                var ev = (ListValue)elv[i];
+                setAng(i, ev[2].ToString(), eCmd[i]);
             }
             if (dHaveFlap) { setAng(4, "F", dFlapAng); }
             if (dRudHave)
@@ -1213,8 +1376,14 @@ namespace KalsCoproc
                 if (dRudFail != 0)      // The good half = the rudder alone (the frozen half's write is refused by kOS's dapCsAng)
                 {
                     double dr1 = clampV(RUD_ONE_K * dRudC, RUD_ONE_LIM);
-                    if (dRudFail != 1) { setAng(5, "R0", RUD_SIGN * dr1); }
-                    if (dRudFail != 2) { setAng(6, "R1", -RUD_SIGN * dr1); }
+                    // T1374 (K498): the good half never crosses the frozen one. Each half opens +; the halves meet at a0 + a1 = 0,
+                    // so the good half stays >= -(the frozen half's held angle, its last write); a command past it stops there.
+                    // T1386 (K500b): + the brake share sbEf, capped at the frozen half's angle (sbEf 0 = the T1374 line)
+                    double rg0 = RUD_SIGN * dr1 + sbEf;
+                    double rg1 = -RUD_SIGN * dr1 + sbEf;
+                    if (sbEf > 0) { rg0 = Min(rg0, sbCap); rg1 = Min(rg1, sbCap); }
+                    if (dRudFail == 2) { setAng(5, "R0", Max(rg0, -rudHeld("R1"))); }
+                    else if (dRudFail == 1) { setAng(6, "R1", Max(rg1, -rudHeld("R0"))); }
                 }
                 else if (RUD_CURVE_PATCH && dSbBase > SB_RUD_MAX && !rLin)
                 {
@@ -1263,7 +1432,7 @@ namespace KalsCoproc
                     KStr(Round(hdgNow(fv), 2)), dClAct ? "1" : "0", KStr(Round(dClY, 2)), KStr(Round(dClYd, 2)), KStr(Round(dClDpsi, 3)),
                     KStr(Round(dClPsiC, 2)), KStr(Round(dClUb, 2)), KStr(Round(dClUr, 2)), dDerot ? "1" : "0", KStr(Round(dDrQ, 3)),
                     DAP_AUTO_GUID ? "1" : "0", KStr(Round(dGdAlpha, 3)), KStr(Round(dGdNz, 4)), KStr(Round(dPa, 3)), KStr(Round(dGdSb, 2)),
-                    dSbAuto ? "1" : "0", KStr(Round(dQa, 3)), KStr(Round(dAcNow, 3)), KStr(Round(dPathQ, 3)), dCtc ? "1" : "0",
+                    dSbAuto ? "1" : "0", KStr(Round(dQa, 3)), KStr(Round(dAcNow, 3)), KStr(Round(dPathQ, 3)), dBnc ? "2" : (dCtc ? "1" : "0"),
                     KStr(Round(dDrI, 2)), KStr(Round(dThrPilot, 3)), dSbLever ? "1" : "0", KStr(Round(dYawJ, 3)) };
                 rowAdd = string.Join(",", r) + (hdWow && ftCols != null ? ftCols() : FT_NONE);
                 if (((ListValue)dRows).Count + 1 >= D_FLUSH)

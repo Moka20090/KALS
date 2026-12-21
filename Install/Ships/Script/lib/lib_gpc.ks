@@ -18,7 +18,8 @@
 //  its job to the freeze-dried GPC on orbit (LOAD JOB), or by swapping in the spare (SWAP SPARE, once per flight, orbit, a hardware fail).
 //  THE STATE IS lib_fail.ks's: a failed GPC = an ACTIVE entry (code DPS 01 / DPS 02, target G1..G5, met = the UT it failed); this file
 //  keeps only what the vessel's crew has done since (the displays' re-assignments, the jobs moved, the spare, the tasks under way: the
-//  tasks / jobs / spare persist in 1:/gpc_state.txt across the programs; the re-assignments do NOT: an OPS transition recalls the NBAT).
+//  tasks / jobs / spare persist in 1:/gpc_state.txt across the programs, and so do the displays' re-assignments (ASG lines, and a RE-ASSIGN still under
+//  way: PEND lines; the owner K453: the TOP / BOT re-assignments carry through the OPS 1 -> OPS 6 hand-off; the real orbiter's OPS transition would recall the NBAT).
 //  THE DISPLAYS (a DESIGN CHOICE, flagged: no source says which GPC owns which CRT; keep this table to one line to change):
 //    OPS1 / OPS3 (4 PASS GPCs): the deck's TOP window (ASCENT TRAJ / ENTRY TRAJ / VERT SIT) = G1, its BOTTOM window (OMS/MPS / the entry page /
 //        HORIZ SIT) = G2; G3 and G4 drive no display (PASS drives 3 buses) and G5 (the BFS) none of ours: their failure is a lamp + a row only.
@@ -610,6 +611,34 @@ FUNCTION gpcCommonTick {                     // The PASS set failures: the OPS 2
         }
     }
 }
+// The GPC lamp's row is the DPS software's own: a PASS GPC voted out of the redundant set (an out-of-set entry, gpcIdx) / the set split / the PASS set lost.
+// SimSup (lib_fail) writes no C&W row; this is the one writer for the six DPS codes. Text in the DPS's words, class W.
+GLOBAL GPC_CWROWS IS LEXICON().              // text -> TRUE: the rows standing for the failed GPCs now
+FUNCTION gpcCwText {
+    PARAMETER code, tg.
+    IF code = "DPS 04" { RETURN "GPC SET SPLIT " + tg. }
+    IF code = "DPS 05" { RETURN "PASS GPCS FAIL". }
+    IF code = "DPS 03" { RETURN "GPC " + tg + " OUT OF SYNC". }
+    IF code = "DPS 06" { RETURN "GPC " + tg + " OUTPUT BAD". }
+    RETURN "GPC " + tg + " FAIL".
+}
+FUNCTION gpcCwSync {
+    LOCAL nw IS LEXICON().
+    LOCAL last IS "".
+    FOR e IN FL_ACTIVE:COPY {
+        IF e["code"]:STARTSWITH("DPS ") { LOCAL tx IS gpcCwText(e["code"], e["tg"]). SET nw[tx] TO TRUE. SET last TO tx. }
+    }
+    LOCAL ch IS nw:LENGTH <> GPC_CWROWS:LENGTH.
+    FOR tx IN nw:KEYS {
+        IF NOT GPC_CWROWS:HASKEY(tx) {
+            SET ch TO TRUE.
+            IF NOT cwNewRow("GPC", "W", tx) { cwSet("GPC", "W", tx). cwAgain("GPC"). }
+        }
+    }
+    IF ch AND nw:LENGTH = 0 { cwClear("GPC"). }
+    ELSE IF ch { cwSet("GPC", "W", last). }
+    SET GPC_CWROWS TO nw.
+}
 FUNCTION gpcTick {
     IF NOT gpcHas() { RETURN. }
     LOCAL ut IS flUt().
@@ -631,9 +660,10 @@ FUNCTION gpcTick {
         }
     }
     IF GPC_JOBS:LENGTH > 0 AND gpcFailed(3) { GPC_JOBS:CLEAR(). flLog("G3 FAILED: ITS JOB IS LOST"). SET ch TO TRUE. }
+    gpcCwSync().
     gpcCommonTick(ut).
     gpcWinSync().
-    LOCAL sg IS GPC_JOBS:LENGTH + "/" + GPC_SPARE + "/" + GPC_TASKS:LENGTH.
+    LOCAL sg IS GPC_JOBS:LENGTH + "/" + GPC_SPARE + "/" + GPC_TASKS:LENGTH + "/" + gpcAsgSig().
     IF sg <> GPC_SIG OR ch { SET GPC_SIG TO sg. gpcSave(). }
 }
 
@@ -645,6 +675,14 @@ FUNCTION gpcSave {
     FOR t IN GPC_TASKS { LOG "TASK," + t["kind"] + "," + t["g"] + "," + t["at"] TO GPC_FILE. }
     IF GPC_BFS { LOG "BFS," + GPC_BFSAT + "," + GPC_BFSD TO GPC_FILE. }
     IF GPC_PAIR <> 0 { LOG "PAIR," + GPC_PAIR + "," + GPC_PWRONG + "," + GPC_PLOCK TO GPC_FILE. }
+    FOR d IN GPC_ASG:KEYS { IF GPC_ASG[d] <> 5 { LOG "ASG," + d + "," + GPC_ASG[d] TO GPC_FILE. } }       // the BFS's display (G5) is the BFS line's (GPC_BFSD)
+    FOR d IN GPC_PEND:KEYS { LOG "PEND," + d + "," + GPC_PEND[d]["g"] + "," + GPC_PEND[d]["at"] + "," + (CHOOSE GPC_PEND[d]["hl"] IF GPC_PEND[d]:HASKEY("hl") ELSE GPC_PEND[d]["at"]) TO GPC_FILE. }
+}
+FUNCTION gpcAsgSig {                         // the displays' re-assignments (done and under way) as one text: a change of it saves the state file
+    LOCAL s IS "".
+    FOR d IN GPC_ASG:KEYS { SET s TO s + d + "=" + GPC_ASG[d] + ";". }
+    FOR d IN GPC_PEND:KEYS { SET s TO s + d + "~" + GPC_PEND[d]["g"] + ";". }
+    RETURN s.
 }
 FUNCTION gpcLoad {
     SET GPC_SPARE TO FALSE.
@@ -662,6 +700,8 @@ FUNCTION gpcLoad {
             ELSE IF f[0] = "JOB" AND f:LENGTH >= 2 { GPC_JOBS:ADD(f[1]:TONUMBER(0)). }
             ELSE IF f[0] = "BFS" AND f:LENGTH >= 2 { SET GPC_BFS TO TRUE. SET GPC_BFSAT TO f[1]:TONUMBER(0). IF f:LENGTH >= 3 { SET GPC_BFSD TO f[2]. } }
             ELSE IF f[0] = "PAIR" AND f:LENGTH >= 4 { SET GPC_PAIR TO f[1]:TONUMBER(0). SET GPC_PWRONG TO f[2]:TONUMBER(0). SET GPC_PLOCK TO f[3]:TONUMBER(0). }
+            ELSE IF f[0] = "ASG" AND f:LENGTH >= 3 { SET GPC_ASG[f[1]] TO f[2]:TONUMBER(0). }
+            ELSE IF f[0] = "PEND" AND f:LENGTH >= 5 { SET GPC_PEND[f[1]] TO LEXICON("g", f[2]:TONUMBER(0), "at", f[3]:TONUMBER(0), "hl", f[4]:TONUMBER(0)). }
             ELSE IF f[0] = "TASK" AND f:LENGTH >= 4 { GPC_TASKS:ADD(LEXICON("kind", f[1], "g", f[2]:TONUMBER(0), "at", f[3]:TONUMBER(0))). }
         }
     }

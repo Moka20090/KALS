@@ -13,14 +13,14 @@ namespace KalsCoproc
         public int dRudFail;    // lib_dap: the rudder halves FCS 01 holds frozen (0 none, 1 half 0, 2 half 1, 3 both), read only
         public double RUD_ONE_K, RUD_ONE_LIM;   // lib_dap: the good half's gain / limit with the other frozen
         public bool dLevLive;   // (hand-added) lib_dap: the throttle lever is live (ADDONS:KALS:LEVERLIVE), read only
-        public double AG_KJ, DAP_WARP_KT, DAP_WARP_KT_R, DAP_FF_TAU_SUB, CSS_RMAX, YJ_ACC, AIL_LIM, AIL_ROOM_MIN, BRK_SF_QK, BRK_SF_QMIN, BRK_SF_RAMP, BRK_TORQUE_K, CHUTE_GUARD_Q, CHUTE_GUARD_T, CL_HOT, CL_HOT_T, CL_KD, CL_KDR, CL_KP, CL_KPR, CL_KY, CL_PSI_MAX, CL_RUD_CLOSE_K, CTC_OFF_FT, D_FLUSH, D_LOG_EVERY, D_T, DAP_BRK_BASE, DAP_FF_TAU_SUP, DAP_RAMP_HOLD, DAP_SUP_MACH, DEMAX, DR_ACC, DR_ACC_AUTO, DR_FLAP_I, DR_KI, DR_RATE, DR_RATE_SEMI, DR_TRIG, DT, ELV_LIM, ELV_STICK, FLAP_DB, FLAP_K, FLAP_LIM, FLAP_RATE, FLAP_STICK, GND_ELV_UP, GND_FLAP_RATE, GND_FLAP_TED, GND_FLAP_TED_MAX, GND_FLAP_THETA, GND_HOLD_K, GND_HOLD_MAX, GND_HOLD_QMAX, GND_H_FT, GND_OFF_FT, GND_STICK, GTRA, KA_ALPHA, KA_ALPHA_SUP, KA_PHI, KDEMLIN, LB_FADE, LB_K, LOOP_P, LOOP_P_SUP, LOOP_R, LR_ELEV, LR_RATE, NOSE_BRK_MAX, P_DB, PATH_TAU, PED_BETA, PKQ, Q_REF, QB_MIN, QTURN_TAU, R_DB, RHC_FULL, RUD_CLOSE_LIM, RUD_HALF_LIM, RUD_HINGE_MAX, RUD_LIM, RUD_LIN, RUD_MACH, RUD_OPEN_K, RUD_OPEN_MAX, RUD_SIGN, SB_CLOSE_MAX, SB_LEVER_ARM, SB_RATE, SB_RUD_MAX, SB_SPLIT_MIN, SB_SUPER_MACH, SB_SUPER_MAX, STICK_P_SIGN, STICK_R_SIGN, YJ_KA, YJ_KB, YJ_KR, YJ_MACH, YJ_RUD_MACH, YAW_PK, YB_AUTO_SPAN, YB_BASE, YB_DB, YB_MAX, YB_PWM, YB_SPAN, YB_STEP, dSbOpen, dThr0, dBkL, dBkR, dBkN, hdRwyIx, sHft, dGdAlpha, dGdAlphaDot, dGdAlphaDt, dGdAlphaT, dGdBank0, dGdBank1, dGdBankDt, dGdBankT, dGdDerot, dGdNz, dGdSb, dAc0, dAcNow, dAcT, dAcdF, dAil, dBetaC, dBkSfBack, dBkSfT, dChuteLiftT, dClDpsi, dClHotT, dClPsiC, dClUb, dClUr, dClY, dClYd, dCtcElev, dGndTh, dDrI, dDrQ, dElev, dFlapAng, dLoop, dNzM, dPa, dPathQ, dQa, dQturnF, dRclDb, dRclLim, dRclV, dRelock, dRelockN, dRudC, dSasOff, dSbBase, dSbFlips, dSbTarget, dThrPilot, dTrimA, dTrimE, dVhT, dWongT, dYb, dYbU, dYawJ;
+        public double AG_KJ, DAP_WARP_KT, DAP_WARP_KT_R, DAP_FF_TAU_SUB, CSS_RMAX, YJ_ACC, AIL_LIM, AIL_ROOM_MIN, BRK_SF_QK, BRK_SF_QMIN, BRK_SF_RAMP, BRK_TORQUE_K, CHUTE_GUARD_Q, CHUTE_GUARD_T, CL_HOT, CL_HOT_T, CL_KD, CL_KDR, CL_KP, CL_KPR, CL_KY, CL_PSI_MAX, CL_RUD_CLOSE_K, CTC_OFF_FT, BNC_FT, BNC_K, BNC_QMAX, BNC_TH_MAX, D_FLUSH, D_LOG_EVERY, D_T, DAP_BRK_BASE, DAP_FF_TAU_SUP, DAP_RAMP_HOLD, DAP_SUP_MACH, DEMAX, DR_ACC, DR_ACC_AUTO, DR_FLAP_I, DR_KI, DR_RATE, DR_RATE_SEMI, DR_TRIG, DT, ELV_LIM, ELV_STICK, FLAP_DB, FLAP_K, FLAP_LIM, FLAP_RATE, FLAP_STICK, GND_ELV_UP, GND_FLAP_RATE, GND_FLAP_TED, GND_FLAP_TED_MAX, GND_FLAP_THETA, GND_HOLD_K, GND_HOLD_MAX, GND_HOLD_QMAX, GND_H_FT, GND_OFF_FT, GND_STICK, GTRA, KA_ALPHA, KA_ALPHA_SUP, KA_PHI, KDEMLIN, LB_FADE, LB_K, LOOP_P, LOOP_P_SUP, LOOP_R, LR_ELEV, LR_RATE, NOSE_BRK_MAX, P_DB, PATH_TAU, PED_BETA, PKQ, Q_REF, QB_MIN, QTURN_TAU, R_DB, RHC_FULL, RUD_CLOSE_LIM, RUD_HALF_LIM, RUD_HINGE_MAX, RUD_LIM, RUD_LIN, RUD_MACH, RUD_OPEN_K, RUD_OPEN_MAX, RUD_SIGN, SB_CLOSE_MAX, SB_LEVER_ARM, SB_RATE, SB_RUD_MAX, SB_SPLIT_MIN, SB_SUPER_MACH, SB_SUPER_MAX, STICK_P_SIGN, STICK_R_SIGN, YJ_KA, YJ_KB, YJ_KR, YJ_MACH, YJ_RUD_MACH, YAW_PK, YB_AUTO_SPAN, YB_BASE, YB_DB, YB_MAX, YB_PWM, YB_SPAN, YB_STEP, dSbOpen, dThr0, dBkL, dBkR, dBkN, hdRwyIx, sHft, dGdAlpha, dGdAlphaDot, dGdAlphaDt, dGdAlphaT, dGdBank0, dGdBank1, dGdBankDt, dGdBankT, dGdDerot, dGdNz, dGdSb, dAc0, dAcNow, dAcT, dAcdF, dAil, dBetaC, dBkSfBack, dBkSfT, dChuteLiftT, dClDpsi, dClHotT, dClPsiC, dClUb, dClUr, dClY, dClYd, dCtcElev, dGndTh, dDrI, dDrQ, dElev, dFlapAng, dLoop, dNzM, dPa, dPathQ, dQa, dQturnF, dRclDb, dRclLim, dRclV, dRelock, dRelockN, dRudC, dSasOff, dSbBase, dSbHf, dSbFlips, dSbTarget, dThrPilot, dTrimA, dTrimE, dVhT, dWongT, dYb, dYbU, dYawJ;
         public bool DAP_AC_RAMP, DAP_AUTO_GUID, DAP_BRK_FROM_WOW, DAP_QPATH_MEAS, RUD_CURVE_PATCH, RUD_ON, RUD_SPLIT, dBkHave, dGdOn, dGdRwyOk, dGdWong, dGdWow, dGmbHave, dHaveFlap, dHud, dReqEnd, dRudHave, SOCK_LOG, hdWow, hdWong, YJ_ON, dChuteCutReq, dClAct, dClPrev, dClReq, dCssP, dCssR, dCtc, dDerot, dDone, dGnd, dReqP, dReqR, dSbAuto, dSbLever, dWong, dYawLk, dYjAct;
         public string D_TXT, D_CSV, dMsg;
         public double[][] AG_LOC_TAB, KBETA_TAB, KDRC_TAB, LD_TAB, MD_TAB, RUD_CLOSE_K_TAB, RUD_F_TAB, RUD_FINV_TAB, SBX_TAB;
         public double[] TG_CSS_P_GAIN, TG_CSS_R_DMAX, TG_CSS_R_GAIN, TG_CSS_R_KL, TG_CSS_R_KP;
         public Vector3d dVhPrev;
         public Structure dLast, dBkLast, dRows, dElv, dBk, dRud, hdRwys, dBtnSb;
-        double o_dAc0, o_dAcNow, o_dAcT, o_dAcdF, o_dAil, o_dBetaC, o_dBkSfBack, o_dBkSfT, o_dChuteLiftT, o_dClDpsi, o_dClHotT, o_dClPsiC, o_dClUb, o_dClUr, o_dClY, o_dClYd, o_dCtcElev, o_dGndTh, o_dDrI, o_dDrQ, o_dElev, o_dFlapAng, o_dLoop, o_dNzM, o_dPa, o_dPathQ, o_dQa, o_dQturnF, o_dRclDb, o_dRclLim, o_dRclV, o_dRelock, o_dRelockN, o_dRudC, o_dSasOff, o_dSbBase, o_dSbFlips, o_dSbTarget, o_dThrPilot, o_dTrimA, o_dTrimE, o_dVhT, o_dWongT, o_dYb, o_dYbU, o_dYawJ;
+        double o_dAc0, o_dAcNow, o_dAcT, o_dAcdF, o_dAil, o_dBetaC, o_dBkSfBack, o_dBkSfT, o_dChuteLiftT, o_dClDpsi, o_dClHotT, o_dClPsiC, o_dClUb, o_dClUr, o_dClY, o_dClYd, o_dCtcElev, o_dGndTh, o_dDrI, o_dDrQ, o_dElev, o_dFlapAng, o_dLoop, o_dNzM, o_dPa, o_dPathQ, o_dQa, o_dQturnF, o_dRclDb, o_dRclLim, o_dRclV, o_dRelock, o_dRelockN, o_dRudC, o_dSasOff, o_dSbBase, o_dSbHf, o_dSbFlips, o_dSbTarget, o_dThrPilot, o_dTrimA, o_dTrimE, o_dVhT, o_dWongT, o_dYb, o_dYbU, o_dYawJ;
         bool o_dChuteCutReq, o_dClAct, o_dClPrev, o_dClReq, o_dCssP, o_dCssR, o_dCtc, o_dDerot, o_dDone, o_dGnd, o_dReqP, o_dReqR, o_dSbAuto, o_dSbLever, o_dWong, o_dYawLk, o_dYjAct;
         string o_dMsg;
         Vector3d o_dVhPrev;
@@ -60,6 +60,10 @@ namespace KalsCoproc
             CL_PSI_MAX = Num(e.Get("CL_PSI_MAX"));
             CL_RUD_CLOSE_K = Num(e.Get("CL_RUD_CLOSE_K"));
             CTC_OFF_FT = Num(e.Get("CTC_OFF_FT"));
+            BNC_FT = Num(e.Get("BNC_FT"));
+            BNC_K = Num(e.Get("BNC_K"));
+            BNC_QMAX = Num(e.Get("BNC_QMAX"));
+            BNC_TH_MAX = Num(e.Get("BNC_TH_MAX"));
             D_FLUSH = Num(e.Get("D_FLUSH"));
             D_LOG_EVERY = Num(e.Get("D_LOG_EVERY"));
             D_T = Num(e.Get("D_T"));
@@ -202,6 +206,7 @@ namespace KalsCoproc
             dSasOff = Num(e.Get("dSasOff"));
             dSbBase = Num(e.Get("dSbBase"));
             dSbFlips = Num(e.Get("dSbFlips"));
+            dSbHf = Num(e.Get("dSbHf"));
             dSbTarget = Num(e.Get("dSbTarget"));
             dThrPilot = Num(e.Get("dThrPilot"));
             dTrimA = Num(e.Get("dTrimA"));
@@ -312,6 +317,7 @@ namespace KalsCoproc
             o_dSasOff = dSasOff;
             o_dSbBase = dSbBase;
             o_dSbFlips = dSbFlips;
+            o_dSbHf = dSbHf;
             o_dSbTarget = dSbTarget;
             o_dThrPilot = dThrPilot;
             o_dTrimA = dTrimA;
@@ -381,6 +387,7 @@ namespace KalsCoproc
             if (Chg(dSasOff, o_dSasOff)) e.Set("dSasOff", ScalarValue.Create(Fin(dSasOff, "dSasOff")));
             if (Chg(dSbBase, o_dSbBase)) e.Set("dSbBase", ScalarValue.Create(Fin(dSbBase, "dSbBase")));
             if (Chg(dSbFlips, o_dSbFlips)) e.Set("dSbFlips", ScalarValue.Create(Fin(dSbFlips, "dSbFlips")));
+            if (Chg(dSbHf, o_dSbHf)) e.Set("dSbHf", ScalarValue.Create(Fin(dSbHf, "dSbHf")));
             if (Chg(dSbTarget, o_dSbTarget)) e.Set("dSbTarget", ScalarValue.Create(Fin(dSbTarget, "dSbTarget")));
             if (Chg(dThrPilot, o_dThrPilot)) e.Set("dThrPilot", ScalarValue.Create(Fin(dThrPilot, "dThrPilot")));
             if (Chg(dTrimA, o_dTrimA)) e.Set("dTrimA", ScalarValue.Create(Fin(dTrimA, "dTrimA")));
@@ -449,6 +456,7 @@ namespace KalsCoproc
             Fin(dSasOff, "dSasOff");
             Fin(dSbBase, "dSbBase");
             Fin(dSbFlips, "dSbFlips");
+            Fin(dSbHf, "dSbHf");
             Fin(dSbTarget, "dSbTarget");
             Fin(dThrPilot, "dThrPilot");
             Fin(dTrimA, "dTrimA");

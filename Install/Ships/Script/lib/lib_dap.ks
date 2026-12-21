@@ -323,12 +323,19 @@ IF FAR_ON { SET YAW_PK TO 1. }
 // THE GROUND MODE (the orbiter's WOWLON / WONG): see the pitch law
 GLOBAL GND_H_FT IS 1.0.        // the main gear this close to the runway (the HUD's radar height) = main-gear contact
 GLOBAL GND_OFF_FT IS 20.       // ...and back above this = airborne again (a go-around), the ground mode cleared
-GLOBAL CTC_OFF_FT IS 3.        // THE CONTACT MODE (the guidance mode, before landRun's latch): a bounce past this hands the
-                               //   pitch back to the flare law (an attitude held after a skip floats the vehicle).
-                               //   3 -> 8 ft (2.4 m): the gear's first-contact HOP is 1.3-1.4 m; at 3 ft the flare law came back mid-hop and answered with elev -25 (the nose-up kick, 2-4 hops)
-                               //   8 -> 12 ft (3.7 m): the hop apex read 8.2 ft in a stock test; at 8 ft the
-                               //   contact released once there (elev -20 nose-up kick). 12 ft covers the 2.5 m hop.
-                               //   reverted to 3 ft (the 12 ft setting crashed a stock test).
+GLOBAL CTC_OFF_FT IS 20.       // THE CONTACT MODE (the guidance mode, before landRun's latch): a bounce past this (= GND_OFF_FT, a go-around)
+                               //   hands the pitch back to the flare law (an attitude held after a skip floats the vehicle). Below it the main
+                               //   gear above BNC_FT is the BOUNCE HOLD's (BNC_*, below), not the flare law's: SAIL 20261123_021811 (B1): the first
+                               //   contact threw the vehicle up 4.8 m/s and the gear kick turned it nose down at -12 deg/s; the elevator capped for
+                               //   0.4 s, the flare law back at 3 ft mid-rotation with the elevator at -24, the nose swung up late: contacts at 4.4
+                               //   and 4.7 m/s of sink, WOW at x 319. Why not a low value: the first-contact HOP is 1.3-1.4 m (one stock test: apex
+                               //   8.2 ft, a 2.5 m hop); at 3 / 8 ft the flare law came back mid-hop and answered with elev -20..-25 (the nose-up
+                               //   kick, 2-4 hops); 12 ft crashed a stock test (T862e: physics warp x4).
+GLOBAL BNC_FT IS 1.            // THE BOUNCE HOLD (T1146): in the contact mode, the main gear above this (host radar / HUD, ft) = bounced...
+GLOBAL BNC_K IS 2.             //   ...AUTO holds the attitude of the contact with the elevator's full authority (no cap, trim frozen): the nose-up
+GLOBAL BNC_QMAX IS 6.          //   rate asked per deg below it (1/s), within this (deg/s: the kick's -12 deg/s needs the elevator at once)...
+GLOBAL BNC_TH_MAX IS 10.5.     //   ...to a target no higher than this (deg: the tail; GND_HOLD_MAX 12 overshot to 13). Until the next contact (the
+                               //   cap hold again), the latch (dGdWow) or CTC_OFF_FT.
 GLOBAL GND_STICK IS 0.5.       // the pitch stick sensitivity after main-gear contact (the orbiter: halved)
 GLOBAL GND_ELV_UP IS 20.       // the up-elevon limit after main-gear contact, deg (the orbiter's CSS: -20)
 // MORE PITCH-DOWN ON THE MAINS: before WONG the body flap goes trailing-edge DOWN and the elevator has pitch priority
@@ -486,8 +493,9 @@ GLOBAL dHaveFlap IS FALSE.
 GLOBAL dFlapAng IS 0.
 GLOBAL dRudHave IS FALSE.
 // A rudder half FROZEN by FCS 01 (lib_flfx): 0 none, 1 half 0 (RUDDER L), 2 half 1, 3 both. dapTick sets it each tick (the C# DAP reads it).
-// With one half failed: the speedbrake is gone (the DAP holds it shut, the guidance's command is not flown), the GOOD half flies the rudder
-// alone (RUD_ONE_K x the loop's command, <= RUD_ONE_LIM deg: one half has half the side force), and the yaw jets fly below YJ_MACH down to
+// With one half failed: the speedbrake command opens only the GOOD half, as half a brake (dSbHf, never past the frozen half's angle; dSbBase
+// stays 0, the rudder paths see no brake), the good half also flies the rudder alone (RUD_ONE_K x the loop's command, <= RUD_ONE_LIM deg:
+// one half has half the side force; on the ground it flies the rudder only), and the yaw jets fly below YJ_MACH down to
 // touchdown (dGnd) instead of stopping at Mach 1. FLIGHT-ONLY tuning: RUD_ONE_K / RUD_ONE_LIM (no sim has a half-rudder plant).
 GLOBAL dRudFail IS 0.
 GLOBAL RUD_ONE_K IS 2.
@@ -500,6 +508,7 @@ GLOBAL dBkHave IS FALSE.
 GLOBAL dSbOpen IS SB_OPEN.     // AG3's open angle: always SB_OPEN, not the angle found
 GLOBAL dSbTarget IS 0.
 GLOBAL dSbBase IS dSbTarget.
+GLOBAL dSbHf IS 0.          // the good rudder half's brake share (deg a side), only with a rudder half failed
 GLOBAL dSbFlips IS 0.
 GLOBAL dLast IS LEXICON().     // last angle written, per surface key (the two rudder halves share one part)
 GLOBAL dElev IS 0.              // elevator, deg TED (deploy +): the mean of the angles FOUND (0 if un-deployed)
@@ -568,6 +577,7 @@ GLOBAL dDone IS FALSE.
 GLOBAL dGnd IS FALSE.          // the main gear has touched (latched; cleared above GND_OFF_FT)
 GLOBAL dCtc IS FALSE.          // the contact mode: the main gear touched, landRun's latch not yet (the guidance mode)
 GLOBAL dCtcElev IS 0.          // deg: the elevator at the contact (the contact mode's nose-up limit)
+GLOBAL dBnc IS FALSE.          // the bounce hold (T1146): in the contact mode, the main gear back above BNC_FT
 GLOBAL dGndTh IS 0.            // deg: the pitch attitude AUTO holds on the mains (the latch's, <= GND_HOLD_MAX)
 GLOBAL dWong IS FALSE.         // the nose gear is down (the pitch load relief)
 GLOBAL dWongT IS 0.            // TIME:SECONDS at WONG (the load balance's fade)
@@ -649,6 +659,10 @@ GLOBAL dPcN IS -9.             // ... and that tick's dLoop (its rate of change 
 IF NOT (DEFINED D_CS) { GLOBAL D_CS IS TRUE. }
 GLOBAL D_CS_ERR IS "".
 GLOBAL D_CS_N IS 0.            // the ticks the addon flew
+// T1324 (B5 of T1318): the addon reads the vessel itself (DAPTICKV: kOS hands only the 5 reads that are its own parts);
+// 2 = CHECK (logs/entry_in_check.flag: kOS builds its list too and the addon compares, [KalsEntryIn] in KSP.log), 0 = the old list
+IF NOT (DEFINED D_IN_MODE) { GLOBAL D_IN_MODE IS (CHOOSE 2 IF EXISTS("0:/logs/entry_in_check.flag") ELSE 1). }
+GLOBAL dInV IS 0.
 GLOBAL dCsOk IS -1.            // -1 not looked at yet, 1 the addon's DAP is there
 
 FUNCTION dapSay {
@@ -971,8 +985,9 @@ FUNCTION dapFindSurfs {
         }
         IF nm:CONTAINS("elevon") {
             LOCAL sd IS 1.
-            IF VDOT(m:PART:POSITION, SHIP:FACING:STARVECTOR) < 0 { SET sd TO -1. }
-            dElv:ADD(LIST(m, sd, "E" + dElv:LENGTH, ang)).
+            LOCAL ey IS VDOT(m:PART:POSITION, SHIP:FACING:STARVECTOR).
+            IF ey < 0 { SET sd TO -1. }
+            dElv:ADD(LIST(m, sd, "E" + dElv:LENGTH, ang, ey)).      // [4] = the starboard coordinate (T1353: the failure list's ELEVON 1..4 number, left to right)
         } ELSE IF nm:CONTAINS("bodyflap") {
             SET dFlap TO m.
             SET dHaveFlap TO TRUE.
@@ -1091,6 +1106,7 @@ FUNCTION dapInit {
         }
     }
     SET dSbBase TO dSbTarget.
+    SET dSbHf TO 0.
     SET dSbFlips TO 0.
 
     dapSay("=== CSS DAP -- " + SHIP:NAME + " -- " + dElv:LENGTH + " elevons, flap " + dHaveFlap + ", rudder halves "
@@ -1183,6 +1199,7 @@ FUNCTION dapInit {
     SET dGnd TO FALSE.
     SET dCtc TO FALSE.
     SET dCtcElev TO 0.
+    SET dBnc TO FALSE.
     SET dGndTh TO 0.
     SET dWong TO FALSE.
     SET dWongT TO 0.
@@ -1700,6 +1717,7 @@ FUNCTION dapCsSetup {                  // once, at the first tick: the addon and
     ELSE IF NOT ADDONS:KALS:HASSUFFIX("DAPTICK") { SET why TO "the KAL/S addon has no DAP (an older KalsCoproc.dll)". }
     IF why <> "" { dapCsOff(why). RETURN. }
     SET dCsOk TO 1.
+    IF D_IN_MODE > 0 { IF ADDONS:KALS:HASSUFFIX("DAPTICKV") { IF ADDONS:KALS:HASSUFFIX("DAPINCHK") { SET dInV TO D_IN_MODE. } } }
     // the log only (not on screen)
     IF SOCK_LOG { LOG "  DAP: the C# coprocessor flies the ticks" TO D_TXT. }
 }
@@ -1708,6 +1726,14 @@ FUNCTION dapCsSetup {                  // once, at the first tick: the addon and
 FUNCTION dElvLive {
     IF dElv:LENGTH = 0 { RETURN FALSE. }
     RETURN modLive(dElv[0][0]).
+}
+FUNCTION dapCsEx {                     // T1324: the reads that are kOS's own parts (DapIn's GIMBAL .. RWY), for DAPTICKV
+    RETURN LIST(CHOOSE dGmb:GIMBAL IF dGmbLive() ELSE 0,
+        CHOOSE (surfDep(dRud[0]) OR surfFrozen(dRud[0])) IF dRudHave ELSE TRUE,
+        CHOOSE (surfDep(dRud[1]) OR surfFrozen(dRud[1])) IF dRudHave ELSE TRUE,
+        CHOOSE LIST(surfGetLock(dElv[0][0], "pitch"), surfGetLock(dElv[0][0], "roll")) IF (MOD(dLoop, 25) = 0 AND dElvLive()) ELSE 0,
+        CHOOSE LIST(dGdRwyThr:POSITION, dGdRwyFar:POSITION) IF dGdRwyOk
+            ELSE (CHOOSE LIST(hdRwys[hdRwyIx][2]:POSITION, hdRwys[hdRwyIx][8]:POSITION) IF (dHud AND hdRwyIx >= 0) ELSE 0)).
 }
 FUNCTION dapCsIn {                     // the tick's reads, in coproc/Dap.cs DapIn's order
     RETURN LIST(SHIP:ANGULARVEL, SHIP:FACING:FOREVECTOR, SHIP:FACING:STARVECTOR, SHIP:FACING:TOPVECTOR,
@@ -1753,7 +1779,13 @@ FUNCTION dapCsAct {                    // the tick's rare actions, in their orde
     }
 }
 FUNCTION dapCsTick {                   // TRUE: the addon flew this tick (the globals written, kOS applies the I/O)
-    LOCAL co IS ADDONS:KALS:DAPTICK(dapCsIn()).
+    LOCAL co IS 0.
+    IF dInV = 1 { SET co TO ADDONS:KALS:DAPTICKV(dapCsEx()). }
+    ELSE {
+        LOCAL kl IS dapCsIn().
+        IF dInV = 2 { LOCAL ck IS ADDONS:KALS:DAPINCHK(kl). IF ck <> "" { SET dInV TO 0. IF SOCK_LOG { LOG "  DAP input CHECK off: " + ck TO D_TXT. } } }
+        SET co TO ADDONS:KALS:DAPTICK(kl).
+    }
     IF co:ISTYPE("String") { dapCsOff("DAPTICK: " + co). RETURN FALSE. }
     SET D_CS_N TO D_CS_N + 1.
     IF co[7]:LENGTH > 0 { dapCsAct(co[7]). }
@@ -1772,6 +1804,43 @@ FUNCTION dapRudFail {                   // Which rudder halves FCS 01 holds froz
     IF SURF_FROZEN:LENGTH = 0 { RETURN 0. }
     RETURN (CHOOSE 1 IF surfFrozen(dRud[0]) ELSE 0) + (CHOOSE 2 IF surfFrozen(dRud[1]) ELSE 0).
 }
+// A frozen rudder half's angle for dLast. The brake share cap (sbCap) and the crossing clamp in dapTickK read dLast["R0" / "R1"] as
+// the frozen half's angle, but setAng never writes a frozen surface: a half frozen before this DAP ever wrote it (the GRTLS) has no
+// entry, so the cap would read 0. Seeded once from the half's own angle; only the frozen half's key, the good half's memo is
+// untouched. Both DAPs (kOS and the C# one) read this lexicon.
+// A FROZEN half answers HASFIELD("deploy angle") FALSE (GETFIELD still reads it), so the angle comes from FCS 01's own record of the
+// half (FLFX_FMOD, the value it held at the freeze, no field access), else from the read-back when the field is visible.
+// dSeedSaid: one log line per key.
+GLOBAL dSeedSaid IS LEXICON().
+FUNCTION dapHeldAng {                   // the frozen half's angle, or "" when it cannot be read
+    PARAMETER m, sg.
+    IF NOT modLive(m) { RETURN "". }
+    IF DEFINED FLFX_FMOD {
+        LOCAL u IS modKey(m).
+        IF FLFX_FMOD:HASKEY(u) { RETURN (CHOOSE sg * FAR_DSIGN IF FAR_ON ELSE 1) * FLFX_FMOD[u][2]. }
+    }
+    IF surfHasAng(m) { RETURN surfGetAng(m, sg). }
+    RETURN "".
+}
+FUNCTION dapSeedOne {
+    PARAMETER k, i, sg.
+    IF dLast:HASKEY(k) OR dRud:LENGTH <= i { RETURN. }
+    LOCAL a IS dapHeldAng(dRud[i], sg).
+    IF a:ISTYPE("Scalar") {
+        SET dLast[k] TO a.
+        IF SOCK_LOG AND NOT dSeedSaid:HASKEY(k) { LOG "  DAP: frozen rudder half " + k + " held at " + ROUND(a, 2) + " deg (dLast seeded: the speedbrake share cap and the crossing clamp read it)" TO D_TXT. }
+        SET dSeedSaid[k] TO TRUE.
+    } ELSE IF NOT dSeedSaid:HASKEY(k) {
+        SET dSeedSaid[k] TO TRUE.
+        LOCAL rec IS FALSE.
+        IF DEFINED FLFX_FMOD { SET rec TO FLFX_FMOD:HASKEY(modKey(dRud[i])). }
+        IF SOCK_LOG { LOG "  DAP: frozen rudder half " + k + ": held angle NOT readable (modLive " + modLive(dRud[i]) + ", FCS record " + rec + ", visible field " + surfHasAng(dRud[i]) + "); the cap and the clamp read 0" TO D_TXT. }
+    }
+}
+FUNCTION dapSeedHeld {
+    IF dRudFail = 1 OR dRudFail = 3 { dapSeedOne("R0", 0, 1). }
+    IF dRudFail >= 2 { dapSeedOne("R1", 1, -1). }
+}
 FUNCTION dapTick {
     IF surfListRefind("dap") { dapFindSurfs(). }   // A splashdown's rebuild: found again
     LOCAL tn IS TIME:SECONDS.      // the tick, in whole physics ticks (physics warp: 2-4)
@@ -1779,6 +1848,7 @@ FUNCTION dapTick {
     SET dTickT TO tn.
     SET dLevLive TO dapLevLive().  // both DAPs read it (the C# one as a global)
     SET dRudFail TO dapRudFail().  // likewise
+    IF dRudFail <> 0 { dapSeedHeld(). }     // a frozen half's angle into dLast, before either DAP reads it
     dapTickOne().
     IF YJ_ON { dapYawJet(). }      // the yaw jets' I/O, after whichever DAP flew the tick
 }
@@ -1790,6 +1860,7 @@ FUNCTION dapYawJet {
         IF SOCK_LOG { LOG "  yaw jets " + (CHOOSE "ON (" + (CHOOSE "FAR" IF FAR_ON ELSE "stock") + ", above Mach " + YJ_MACH + "; RCS on, yaw only)" IF dYjAct
             ELSE "OFF (Mach " + ROUND(dapMach(), 2) + "; RCS off)") TO D_TXT. }
     }
+    IF dYjAct AND dRudFail <> 0 AND NOT RCS { RCS ON. }     // A failed rudder half: the jets stay to touchdown, an RCS switch thrown by the crew comes back on
     IF dYjAct { ADDONS:KALS:YAWJET(dYawJ). }
 }
 FUNCTION dapTickOne {
@@ -2027,9 +2098,21 @@ FUNCTION dapTickK {
             SET dSbTarget TO CHOOSE SB_SPLIT_MIN IF dSbTarget >= mid ELSE SB_CLOSE_MAX.
         }
     }
-    SET dSbBase TO dSbBase + clampV(dSbTarget - dSbBase, SB_RATE * DT).
-    IF dRudFail <> 0 { SET dSbTarget TO 0. SET dSbBase TO 0. }      // No speedbrake with a rudder half failed (the good half is the rudder's)
-    LOCAL sbx IS tabLook(SBX_TAB, mach) * dSbBase.     // elevator deg TED that cancels the brake's pitch moment
+    LOCAL sbCap IS 0.      // the good half's brake share never passes the frozen half's angle (dLast, seeded by dapSeedHeld)
+    LOCAL sbEf IS 0.
+    IF dRudFail = 0 {
+        SET dSbHf TO 0.
+        SET dSbBase TO dSbBase + clampV(dSbTarget - dSbBase, SB_RATE * DT).
+    } ELSE {      // A rudder half failed: the good half opens as half a speedbrake; dSbBase stays 0 (the rudder paths see no brake)
+        IF dRudFail = 2 { SET sbCap TO MAX(0, CHOOSE dLast["R1"] IF dLast:HASKEY("R1") ELSE 0). }
+        ELSE IF dRudFail = 1 { SET sbCap TO MAX(0, CHOOSE dLast["R0"] IF dLast:HASKEY("R0") ELSE 0). }
+        IF dRudFail >= 3 { SET dSbTarget TO 0. }
+        SET dSbHf TO dSbHf + clampV(MAX(0, MIN(RUD_HALF_LIM, dSbTarget)) - dSbHf, SB_RATE * DT).
+        SET dSbHf TO MIN(dSbHf, sbCap).
+        SET dSbBase TO 0.
+        IF NOT dGnd { SET sbEf TO dSbHf. }      // on the ground the good half flies the rudder alone
+    }
+    LOCAL sbx IS tabLook(SBX_TAB, mach) * (dSbBase + 0.5 * sbEf).     // elevator deg TED that cancels the brake's pitch moment (a half brake = half of it)
 
     // ---- THE GROUND: main-gear contact from the HUD's gear radar height (KSP's LANDED without the HUD).
     // THE GUIDANCE MODE takes the host's contact instead (dGdWow / dGdWong: landRun's 0.3 m for 0.5 s, lib_hud's rule):
@@ -2065,6 +2148,7 @@ FUNCTION dapTickK {
         IF ctcNow AND NOT dCtc {
             SET dCtc TO TRUE.
             SET dCtcElev TO dElev.
+            SET dGndTh TO MIN(th, BNC_TH_MAX).         // the bounce hold's attitude (T1146)
             addMsg("CONTACT: the flare law held until the touchdown latch (attitude hold, elevator no more nose-up than "
                 + ROUND(dElev, 1) + ")").
         } ELSE IF dCtc AND (CHOOSE sHft > CTC_OFF_FT IF hudOk ELSE dGdHm > CTC_OFF_FT * 0.3048) AND SHIP:STATUS <> "LANDED" {
@@ -2163,11 +2247,19 @@ FUNCTION dapTickK {
         LOCAL autoP IS FALSE.
         // AUTO on the mains before the derotation: the latch's attitude held (GND_HOLD_*, above)
         LOCAL gndHold IS dGnd AND NOT dWong AND NOT dDerot AND NOT dCssP AND DAP_AUTO_GUID AND dGdOn.
+        // THE BOUNCE HOLD (T1146): in the contact mode (AUTO), the main gear back above BNC_FT after a contact: the attitude of the contact held with the
+        // elevator's full authority (an elevator capped no more nose-up than at the contact cannot stop the gear kick's nose-down rate)
+        LOCAL bncNow IS dCtc AND NOT dCssP AND (CHOOSE sHft > BNC_FT IF hudOk ELSE dGdHm > BNC_FT * 0.3048) AND SHIP:STATUS <> "LANDED".
+        IF bncNow AND NOT dBnc {
+            addMsg("BOUNCE past " + BNC_FT + " ft: attitude hold, theta " + ROUND(dGndTh, 1) + " (the flare law back only above " + CTC_OFF_FT + " ft)").
+        }
+        SET dBnc TO bncNow.
         IF dDerot { SET qc TO dDrQ. }                         // the automatic derotation ALONE: the stick ignored
         ELSE IF dCssP { SET qc TO gs * STICK_P_SIGN * shapeP(gp, mach). }
         ELSE IF gndHold {                                     // until the derotation; the gain's warp factor
             SET qc TO clampV(GND_HOLD_K * MIN(1, DAP_WARP_KT / (LOOP_P * DT)) * (dGndTh - th), GND_HOLD_QMAX).
         }
+        ELSE IF bncNow { SET qc TO clampV(BNC_K * (dGndTh - th), BNC_QMAX). }   // the bounce hold (above)
         ELSE IF dGnd OR dCtc OR NOT dGdOn { SET qc TO 0. }    // AUTO: the rate held (the contact mode: until the latch;
                                                               //   on the mains without the guidance)
         ELSE {
@@ -2233,7 +2325,7 @@ FUNCTION dapTickK {
             }
         } ELSE { SET dChuteLiftT TO 0. }
         // the contact mode (AUTO): no nose-up answer to the gear's kick -- the elevator no further up than at the contact
-        IF dCtc AND NOT dCssP { SET dElev TO MAX(dElev, MIN(dCtcElev, elvLim)). }
+        IF dCtc AND NOT dCssP AND NOT bncNow { SET dElev TO MAX(dElev, MIN(dCtcElev, elvLim)). }
         // the body flap takes the steady elevator off the elevons (slow; schedule 0: our elevons are symmetric) --
         // in the air only
         IF dHaveFlap AND NOT dGnd AND NOT dCtc {
@@ -2275,6 +2367,9 @@ FUNCTION dapTickK {
             SET dRudC TO clampV(CL_RUD_CLOSE_K * dClUr, rudCloseLim(dSbBase)).     // the close scheme (the patch)
         } ELSE IF dClAct AND dSbBase >= SB_SPLIT_MIN {
             SET dRudC TO clampV(dClUr, MAX(0, RUD_HINGE_MAX - dSbBase)).
+        } ELSE IF dRudFail <> 0 {      // a frozen half on the ground: the good half keeps flying the rudder
+            IF dClAct { SET dRudC TO clampV(dClUr, RUD_ONE_LIM). }                         // AUTO: the centreline
+            ELSE IF dCssR AND ABS(gy) > YB_DB { SET dRudC TO RUD_ONE_LIM / RUD_ONE_K * clampV(gy, 1). }   // CSS: the yaw stick
         }
         SET dBetaC TO 0.
     } ELSE IF dCssR OR DAP_AUTO_GUID {
@@ -2386,7 +2481,8 @@ FUNCTION dapTickK {
     SET dYbU TO 0.                 // the differential, % (+ = nose right): before WONG +- about YB_BASE; after WONG
     IF dYb > 0 {                   // the far main lowered by it
         LOCAL bk IS MAX(1, BRK_TORQUE_K).                       // the %s at the installed torque (above)
-        LOCAL ybLim IS (CHOOSE YB_SPAN IF dYb = 1 ELSE (CHOOSE YB_AUTO_SPAN IF dClAct ELSE 2 * YB_SPAN)) / bk.
+        // a frozen rudder half: the after-WONG span already on the mains
+        LOCAL ybLim IS (CHOOSE YB_SPAN IF (dYb = 1 AND dRudFail = 0) ELSE (CHOOSE YB_AUTO_SPAN IF dClAct ELSE 2 * YB_SPAN)) / bk.
         IF dClAct {
             SET dYbU TO clampV(dClUb / bk, ybLim).               // AUTO: the centreline tracking
         } ELSE IF ABS(gy) > YB_DB {
@@ -2426,8 +2522,13 @@ FUNCTION dapTickK {
         LOCAL rLin IS RUD_LIN > 0.5 AND NOT dGnd.          // FAR in flight = the shut mapping
         IF dRudFail <> 0 {      // The good half = the rudder alone (the frozen half's write is refused by setAng)
             LOCAL dr1 IS clampV(RUD_ONE_K * dRudC, RUD_ONE_LIM).
-            IF dRudFail <> 1 { setAng(dRud[0], "R0", RUD_SIGN * dr1). }
-            IF dRudFail <> 2 { setAng(dRud[1], "R1", -RUD_SIGN * dr1). }
+            // The good half never crosses the frozen one (halves meet at a0 + a1 = 0; frozen angle = its last write); the brake share
+            // sbEf rides on top, capped at the frozen half's angle (only when a share is open: sbEf 0 = the rudder alone)
+            LOCAL rg0 IS RUD_SIGN * dr1 + sbEf.
+            LOCAL rg1 IS -RUD_SIGN * dr1 + sbEf.
+            IF sbEf > 0 { SET rg0 TO MIN(rg0, sbCap). SET rg1 TO MIN(rg1, sbCap). }
+            IF dRudFail = 2 { setAng(dRud[0], "R0", MAX(rg0, -(CHOOSE dLast["R1"] IF dLast:HASKEY("R1") ELSE 0))). }
+            ELSE IF dRudFail = 1 { setAng(dRud[1], "R1", MAX(rg1, -(CHOOSE dLast["R0"] IF dLast:HASKEY("R0") ELSE 0))). }
         } ELSE IF RUD_CURVE_PATCH AND dSbBase > SB_RUD_MAX AND NOT rLin {    // THE PATCH: one scheme -- the force-matched close (above);
             // RUD_SPLIT: the other half opens by as much (the hinge kept while it has room). + = nose right closes half 0
             LOCAL hc IS dSbBase.
@@ -2471,7 +2572,7 @@ FUNCTION dapTickK {
             ROUND(hdgNow(fv), 2), (CHOOSE 1 IF dClAct ELSE 0), ROUND(dClY, 2), ROUND(dClYd, 2), ROUND(dClDpsi, 3),
             ROUND(dClPsiC, 2), ROUND(dClUb, 2), ROUND(dClUr, 2), (CHOOSE 1 IF dDerot ELSE 0), ROUND(dDrQ, 3),
             (CHOOSE 1 IF DAP_AUTO_GUID ELSE 0), ROUND(dGdAlpha, 3), ROUND(dGdNz, 4), ROUND(dPa, 3), ROUND(dGdSb, 2),
-            (CHOOSE 1 IF dSbAuto ELSE 0), ROUND(dQa, 3), ROUND(dAcNow, 3), ROUND(dPathQ, 3), (CHOOSE 1 IF dCtc ELSE 0),
+            (CHOOSE 1 IF dSbAuto ELSE 0), ROUND(dQa, 3), ROUND(dAcNow, 3), ROUND(dPathQ, 3), (CHOOSE 2 IF dBnc ELSE (CHOOSE 1 IF dCtc ELSE 0)),
             ROUND(dDrI, 2), ROUND(dThrPilot, 3), (CHOOSE 1 IF dSbLever ELSE 0), ROUND(dYawJ, 3)):JOIN(",")
             + (CHOOSE ADDONS:KALS:FTGROUNDCOLS IF (hdWow AND dFtOn) ELSE ",,,,,,,")).
         IF dRows:LENGTH >= D_FLUSH {

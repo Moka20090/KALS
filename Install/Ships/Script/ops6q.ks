@@ -167,6 +167,7 @@ GLOBAL HO_WAIT_DT IS 0.5.                // s between the tests
 // run it after (mpBgTick)
 GLOBAL MP_DEFER IS FALSE.                // TRUE: the pre-entry monoprop dump waits for the hand-off's OMS dump
 GLOBAL MP_BG IS LEXICON().               // the deferred dump's run: tgt (units), t0, m0
+GLOBAL MP_BGS IS FALSE.                  // TRUE while a tick is deciding whether to start the dump (T1463: one tick starts it)
 // The deferred dump
 // ran only from the GRTLS / entry loops (updateCgTrim -> mpBgTick); a hand-off OMS dump that burns on into TAEM ended
 // in landRun's loop, which calls neither, so the forward RCS stayed full: TAEM flew on the elevon / body flap up stops
@@ -2384,21 +2385,29 @@ FUNCTION mpBgArm {
 }
 // the deferred pre-entry monoprop dump, without blocking the loop (each updateCgTrim): once the hand-off's OMS dump
 // is over, the gate to monoprop and the valve open; closed and the gate back at preEntryMonoDump's target, its timeout, or
-// no fall in MONO_PRE_CHECK_S; the entry model's mass (eprMassTrack) follows it each tick it runs, the closing one too
+// no fall in MONO_PRE_CHECK_S; the entry model's mass (eprMassTrack) follows it each tick it runs, the closing one too.
+// The trigger (mpBgArm) can preempt a loop's call of this mid-function: the start (MP_BGS first, then MP_BG) and the close
+// (MP_DEFER) each CLAIM the dump before the slow part (dumpMonoReady's part loop, the valve, the gate, the line), so the
+// preempting call finds it claimed and returns
 FUNCTION mpBgTick {
     IF NOT MP_DEFER OR HO_DUMP OR HO_WAIT { RETURN. }
     LOCAL cur IS monoTotalAll().
     IF MP_BG:LENGTH = 0 {
+        IF MP_BGS { RETURN. }
+        SET MP_BGS TO TRUE.
         LOCAL tgt IS MONO_PEAK_UNITS + MONO_PRE_FRAC * MONO_USED_EST.
-        IF cur <= tgt + MONO_PRE_MIN OR NOT dumpMonoReady() {
+        LOCAL rdy IS dumpMonoReady().    // once (the slow part loop), under the MP_BGS claim; the 'not needed' line reads it too
+        IF cur <= tgt + MONO_PRE_MIN OR NOT rdy {
             SET MP_DEFER TO FALSE.
-            noteEvent("OPS 6: the deferred monoprop dump not needed (" + ROUND(cur) + " units" + (CHOOSE "" IF dumpMonoReady()
+            SET MP_BGS TO FALSE.
+            noteEvent("OPS 6: the deferred monoprop dump not needed (" + ROUND(cur) + " units" + (CHOOSE "" IF rdy
                       ELSE ", the valves do not drain MonoPropellant") + ")").
             RETURN.
         }
+        SET MP_BG TO LEXICON("tgt", tgt, "t0", TIME:SECONDS, "m0", cur).
+        SET MP_BGS TO FALSE.
         dumpSelect(LIST("MonoPropellant")).
         dumpValve(TRUE).
-        SET MP_BG TO LEXICON("tgt", tgt, "t0", TIME:SECONDS, "m0", cur).
         noteEvent("OPS 6: the deferred monoprop dump: " + ROUND(cur) + " -> " + ROUND(tgt) + " units").
         RETURN.
     }
@@ -2406,9 +2415,11 @@ FUNCTION mpBgTick {
     LOCAL dt IS TIME:SECONDS - MP_BG["t0"].
     LOCAL fail IS dt > MONO_PRE_CHECK_S AND MP_BG["m0"] - cur < MONO_PRE_CHECK_U.
     IF cur <= MP_BG["tgt"] OR dt > MONO_PRE_TMO_S OR fail {
+        IF NOT MP_DEFER { RETURN. }
+        SET MP_DEFER TO FALSE.
+        SET MP_BG TO LEXICON().          // a dump armed again later starts afresh (T1463)
         dumpValve(FALSE).
         dumpSelectAll().
-        SET MP_DEFER TO FALSE.
         noteEvent("OPS 6: the deferred monoprop dump " + (CHOOSE "FAILED (not falling)" IF fail ELSE "done") + ": "
                   + ROUND(cur) + " units in " + ROUND(dt, 1) + " s").
     }

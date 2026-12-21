@@ -116,6 +116,7 @@ FUNCTION padcs_apply_ard {
       }
     }
   }
+  SET ardRev TO ardRev + 1.
   FOR ev IN cr["ev"] {
     IF ev[0] = "L" { S["msg"]:ADD(ev[1] + "," + ev[2] + "," + ev[3] + "," + ev[4] + "," + ev[5] + "," + ev[6] + "," + ev[7]). }
     ELSE IF ev[0] = "RK" { S["msg"]:ADD("RK," + ev[1] + "," + ROUND(ev[2], 1) + "," + ev[3] + "," + ev[4]). }

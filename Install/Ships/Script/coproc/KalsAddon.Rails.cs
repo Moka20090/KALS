@@ -372,7 +372,7 @@ namespace KalsCoproc
 
         internal static void RlGateReset() { rlGate.Cancel(); rlGateBypass = false; }
 
-        // The Harmony prefix on TimeWarp.SetRate, once per game (the only code that names HarmonyLib; without it the pilot's warp is not held and the rest of KalsCoproc loads)
+        // The Harmony prefix on TimeWarp.SetRate, once per game (the Harmony call is in RlGateApply, called inside the try below: without Harmony the pilot's warp is not held and the rest of KalsCoproc loads)
         internal static void RlGatePatch()
         {
             if (rlGateTried) return;
@@ -382,10 +382,18 @@ namespace KalsCoproc
                 MethodInfo m = typeof(TimeWarp).GetMethod("SetRate", BindingFlags.Static | BindingFlags.Public);
                 MethodInfo pre = typeof(RlGateHook).GetMethod("Prefix", BindingFlags.Static | BindingFlags.Public);
                 if (m == null || pre == null) throw new Exception("SetRate or the prefix not found");
-                new HarmonyLib.Harmony("kals.railsgate").Patch(m, prefix: new HarmonyLib.HarmonyMethod(pre));
+                RlGateApply(m, pre);
                 RlNote("RAILS gate: TimeWarp.SetRate patched (a pilot's rails warp under a HOLD arm waits for the settle)");
             }
             catch (Exception ex) { RlNote("RAILS gate not patched (the pilot's warp is not held): " + ex.GetType().Name + ": " + ex.Message); }
+        }
+
+        // The Harmony call, alone in a method of its own (NoInlining): a missing GameData/000_Harmony then throws inside RlGatePatch()'s try
+        // (the catch above), not in Start(). The reasoning: GuiScale.HarmonyApply.
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+        static void RlGateApply(MethodInfo m, MethodInfo pre)
+        {
+            new HarmonyLib.Harmony("kals.railsgate").Patch(m, prefix: new HarmonyLib.HarmonyMethod(pre));
         }
 
         static void RlSettleStep()

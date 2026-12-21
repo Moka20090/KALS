@@ -8,9 +8,11 @@
 //  The level functions of the orbit systems (the host reads the vessel, these decide and call cwSet / cwClear, so the
 //  VM tests drive them with made-up readings): cwRcsApply (the pods FWD / LEFT / RIGHT RCS and RCS JET), cwOmsApply (LEFT /
 //  RIGHT OMS and OMS PRPLT). Every threshold has a hysteresis (CW_HYST): a lamp lit at a limit goes out CW_HYST past it.
+//  The engine-thrust tests (the host measures the thrust, these decide): cwSsmeLow (one SSME, T1468) and cwOmsLoStep
+//  (one OMS, T1476), both stepping back CW_HYST above their limit once lit.
 // ============================================================================
 RUNONCEPATH("0:/lib/lib_cw.ks").
-GLOBAL CW_PC_LOW IS 0.8.                     // an SSME lit below this fraction of its expected thrust is a CAUTION (the O2R_PC_RED rule; lib_ascent_eo's out is 0.3)
+GLOBAL CW_PC_LOW IS 0.92.                    // an SSME lit below this fraction of its commanded thrust (throttle x MAXPOSSIBLETHRUST) is a CAUTION "SSME k THRUST n PCT" (the OMS rule CW_OMS_LOW; lib_ascent_eo's out is 0.3)
 GLOBAL CW_PC_LOW_S IS 2.                     // s it must hold (throttle steps are not a fault)
 GLOBAL CW_PC_MIN_THR IS 0.3.                 // the commanded throttle below which the thrust is not judged
 
@@ -21,14 +23,33 @@ FUNCTION cwDeb {                             // st: LEXICON key -> UT the condit
     IF st[key] < 0 { SET st[key] TO ut. }
     RETURN ut - st[key] >= secs.
 }
-FUNCTION cwPcLow {                           // a lit SSME under CW_PC_LOW x (throttle x available thrust): TRUE
-    PARAMETER lit, thr, avail, thrust.
-    IF NOT lit OR thr < CW_PC_MIN_THR OR avail <= 0 { RETURN FALSE. }
-    RETURN thrust < CW_PC_LOW * thr * avail.
+FUNCTION cwPcLow {                           // a lit SSME under lim (CW_PC_LOW) x (throttle x ref): TRUE. ref = the engine's MAXPOSSIBLETHRUST (the current
+    PARAMETER lit, thr, ref, thrust, lim IS CW_PC_LOW.   // pressure, the thrust limiter at 100 %), NOT AVAILABLETHRUST: a thrust limiter lowers AVAILABLETHRUST too, so a capped engine would read as normal
+    IF NOT lit OR thr < CW_PC_MIN_THR OR ref <= 0 { RETURN FALSE. }
+    RETURN thrust < lim * thr * ref.
+}
+FUNCTION cwThrLim {                          // an engine-thrust caution's limit (a fraction of the commanded thrust): base, CW_HYST points higher while lit (the engines' step-back; cwSsmeLow, cwOmsLoStep)
+    PARAMETER base, lit.
+    RETURN base + (CHOOSE CW_HYST / 100 IF lit ELSE 0).
+}
+FUNCTION cwSsmeLow {                         // one SSME's caution test per check pass: 0 = fine, else its thrust as % of commanded once under the limit for CW_PC_LOW_S s
+    PARAMETER st, k, lit, thr, ref, thrust, ut, held.   // st / k = cwDeb's lexicon and key; held = this engine's caution is lit now (it steps back CW_HYST points above the limit)
+    LOCAL lim IS cwThrLim(CW_PC_LOW, held).
+    IF NOT cwDeb(st, k, cwPcLow(lit, thr, ref, thrust, lim), ut, CW_PC_LOW_S) { RETURN 0. }
+    RETURN MAX(1, ROUND(100 * thrust / (thr * ref))).
 }
 
 // ---- RCS pods and OMS
+GLOBAL CW_OMS_LOW IS 0.92.                   // an OMS engine burning under this fraction of throttle x MAXPOSSIBLETHRUST (T1470) ...
+GLOBAL CW_OMS_LOW_S IS 2.                    // ... for this long = LEFT / RIGHT OMS CAUTION "OMS THRUST n PCT" (under 80 % for 0.48 s it is OUT, PC LOW)
 GLOBAL CW_HYST IS 2.                         // % past a limit before a lit lamp steps back
+FUNCTION cwOmsLoStep {                       // T1476: one OMS engine's THRUST LOW test per burn tick: LIST(seconds under the limit, % of commanded once it counts, 0 = fine)
+    PARAMETER lt, pct, rt, dt.               // lt / pct = this engine's last two values (pct > 0 = the caution is lit: its limit steps up CW_HYST points); rt = thrust / (throttle x MAXPOSSIBLETHRUST); dt = the tick
+    LOCAL lim IS cwThrLim(CW_OMS_LOW, pct > 0).
+    IF rt >= lim { RETURN LIST(0, 0). }
+    SET lt TO lt + dt.
+    RETURN LIST(lt, CHOOSE MAX(1, ROUND(rt * 100)) IF lt >= CW_OMS_LOW_S ELSE 0).
+}
 GLOBAL CW_RCS_QTY_W IS 5.                    // a pod's propellant, %: WARNING below ...
 GLOBAL CW_RCS_QTY_C IS 20.                   // ... CAUTION below
 GLOBAL CW_OPRP_W IS 3.                       // the OMS propellant (the lower of fuel / oxidizer), %
@@ -76,6 +97,7 @@ FUNCTION cwRcsApply {
     }
     LOCAL jc IS "".
     IF jt <> "" { SET jc TO CHOOSE "W" IF jw ELSE "C". }
+    FOR rw IN CW_ROWS { IF rw[4] = "JET" AND rw[5] AND rw[1]:STARTSWITH("RCS 0") { RETURN. } }   // T1349: a failure-code row (RCS 02 / RCS 04) holds the JET lamp: the measured row must not clear it (cwClear greened it at once: no lamp, no alarm) nor rewrite its words
     cwSet("JET", jc, "RCS" + jt).
 }
 
@@ -86,12 +108,15 @@ FUNCTION cwOmsCause {                             // The causes ops2q / lib_o2pe
     RETURN LIST("SHUTDOWN", "FLAMEOUT", "PC LOW", "GONE", "CREW", "TIMED"):CONTAINS(s).
 }
 FUNCTION cwOmsApply {
-    PARAMETER out0, out1, burning, fu, ox, dvBoard, dvNeed.
+    PARAMETER out0, out1, burning, fu, ox, dvBoard, dvNeed, lo0 IS 0, lo1 IS 0.
     LOCAL outs IS LIST(out0, out1).
+    LOCAL los IS LIST(lo0, lo1).                   // the thrust of a lit engine as % of commanded, 0 = fine (ops2q measures it: THRUST under CW_OMS_LOW x throttle x MAXPOSSIBLETHRUST for CW_OMS_LOW_S)
     FROM { LOCAL k IS 0. } UNTIL k > 1 STEP { SET k TO k + 1. } DO {
         LOCAL oc IS "".
         IF outs[k] <> "" { SET oc TO CHOOSE "W" IF burning ELSE "C". }
-        cwSet(LIST("LOMS", "ROMS")[k], oc, LIST("L", "R")[k] + " OMS OUT" + (CHOOSE " " + outs[k] IF cwOmsCause(outs[k]) ELSE "")).   // Only a real cause shows; a failure source tag (SIMSUP) never does
+        LOCAL otx IS LIST("L", "R")[k] + " OMS OUT" + (CHOOSE " " + outs[k] IF cwOmsCause(outs[k]) ELSE "").   // Only a real cause shows; a failure source tag (SIMSUP) never does
+        IF oc = "" AND los[k] > 0 { SET oc TO "C". SET otx TO LIST("L", "R")[k] + " OMS THRUST " + los[k] + " PCT". }
+        cwSet(LIST("LOMS", "ROMS")[k], oc, otx).
     }
     IF fu < 0 { RETURN. }
     LOCAL lo IS MIN(fu, ox).

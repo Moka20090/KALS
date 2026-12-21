@@ -286,7 +286,7 @@ GLOBAL o2qTbL IS 0.
 GLOBAL o2qP4 IS LEXICON().                   // PEG 4 on the page: its lib_o2peg burn (the target, the J2 aim,
                                              // VGO at the centre), kept cycle to cycle; empty = build afresh
 GLOBAL o2qP4Rc IS LEXICON().                 // the reach test's last question (key) and its answer (ok): the J2 coast runs once per state
-GLOBAL O2Q_P4_ONLY IS "PEG 4: DEORBIT ONLY, USE PEG 7 OR 8".   // the MSG when PEG 4 is refused / dropped (PEG 8 joins it)
+GLOBAL O2Q_P4_ONLY IS "PEG 4: DEORBIT ONLY, USE PEG 7, OR PEG 8 FOR A PLAN OR SOLVE BURN".   // the MSG when PEG 4 is refused / dropped (PEG 8 joins it)
 GLOBAL o2qP8 IS LEXICON().                   // PEG 8 on the page: its lib_o2p8 burn (the aim, the last shot), kept cycle to cycle; empty = build afresh
 GLOBAL o2qGuidWas IS 1.                      // the GUID before the last change (PEG 8 left: the planned dV back on the page)
 
@@ -1518,7 +1518,14 @@ FUNCTION o2qXferTick {
     IF st = 0 { o2qXferEnd("XFER DONE", "V"). RETURN. }
     LOCAL src IS CHOOSE o2qPods["a"] IF st > 0 ELSE o2qPods["f"].
     LOCAL dst IS CHOOSE o2qPods["f"] IF st > 0 ELSE o2qPods["a"].
-    LOCAL tr IS TRANSFER("MonoPropellant", src, dst, ABS(st)).
+    // T1425: a chunk never asks for the whole source or the whole free room of the target (kOS fails such a TRANSFER:
+    // "Source is out of MonoPropellant"). It stays mpEdge (0.1 unit, as lib_land LD_MP_EDGE) off both; at the edge the XFER is done.
+    LOCAL mpEdge IS 0.1.
+    LOCAL mpSrc IS CHOOSE am[0] IF st > 0 ELSE fm[0].
+    LOCAL mpRoom IS CHOOSE fm[1] - fm[0] IF st > 0 ELSE am[1] - am[0].
+    LOCAL mpAmt IS MIN(ABS(st), MIN(mpSrc, mpRoom) - mpEdge).
+    IF mpAmt <= 0 { o2qXferEnd("XFER DONE", "V"). RETURN. }
+    LOCAL tr IS TRANSFER("MonoPropellant", src, dst, mpAmt).
     SET tr:ACTIVE TO TRUE.
     SET o2qXf["tr"] TO tr.
     SET o2qXf["t"] TO TIME:SECONDS.
@@ -3732,6 +3739,14 @@ FUNCTION o2qBurnRm {                         // the trigger's RM, each physics t
             LOCAL rr IS o2pEoWhy(TRUE, live, en:IGNITION, en:FLAMEOUT, o2qThr, en:AVAILABLETHRUST, en:THRUST, o2qPcT[k], dt).
             SET o2qPcT[k] TO rr[1].
             IF rr[0] <> "" { fl:ADD(LIST(k, rr[0])). }
+            // the C&W's OMS THRUST caution: the measured thrust ratio under CW_OMS_LOW for CW_OMS_LOW_S (from the vessel only).
+            // The reference is MAXPOSSIBLETHRUST (T1470): AVAILABLETHRUST follows the thrust limiter, so a capped OMS 02 would read 1.0
+            LOCAL rt IS 1.
+            IF live AND o2qThr >= O2P_PC_THR AND en:MAXPOSSIBLETHRUST > 0 { SET rt TO en:THRUST / (o2qThr * en:MAXPOSSIBLETHRUST). }
+            // lit, it stays lit until the ratio is CW_HYST points above CW_OMS_LOW (T1476, lib_cwchk cwOmsLoStep)
+            LOCAL ls IS cwOmsLoStep(o2qLoT[k], o2qLoPct[k], rt, dt).
+            SET o2qLoT[k] TO ls[0].
+            SET o2qLoPct[k] TO ls[1].
         }
     }
     FOR f IN fl { o2qOmsFail(f[0], f[1]). }
@@ -4541,6 +4556,8 @@ IF o2qPageArg = "DEORB" AND NOT o2qAtoShown() { SET o2qPage TO "DEORB". o2qLogLi
 // lower tank under 10 / 3 %, the fuel / oxidizer spread, the loaded burn's dV against what the propellant gives), FWD / LEFT / RIGHT RCS
 // (a pod's propellant under 20 / 5 %, a pod with every module off), RCS JET (jets working of a pod): lib_cwchk's cwOmsApply / cwRcsApply
 // FLT CNTL = the DAP's attitude error in a HOLD (cwDapApply), GUID = a burn missed at TIG / the cutoff residual (cwOrbGuid, cwResidual in o2qSeqEnd)
+GLOBAL o2qLoT IS LIST(0, 0).                 // seconds each OMS engine's thrust has been under CW_OMS_LOW of commanded
+GLOBAL o2qLoPct IS LIST(0, 0).               // ... and the % once it counts (0 = fine)
 GLOBAL o2qCwDap IS LEXICON().
 GLOBAL o2qCwGd IS LEXICON().
 FUNCTION o2qCwChk {
@@ -4555,7 +4572,9 @@ FUNCTION o2qCwChk {
     }
     LOCAL dvn IS 0. LOCAL dvb IS 0.
     IF o2qLoaded() AND DEFINED ASC_OMS_ISP { SET dvn TO o2qDvTot(). IF dvn > 0 { SET dvb TO omsDvOnBoard(). } }
-    cwOmsApply(o2qOut[0], o2qOut[1], o2qSeq = "BURN", fu, ox, dvb, dvn).
+    LOCAL lo0 IS 0. LOCAL lo1 IS 0.
+    IF o2qSeq = "BURN" { SET lo0 TO o2qLoPct[0]. SET lo1 TO o2qLoPct[1]. } ELSE { SET o2qLoT TO LIST(0, 0). SET o2qLoPct TO LIST(0, 0). }
+    cwOmsApply(o2qOut[0], o2qOut[1], o2qSeq = "BURN", fu, ox, dvb, dvn, lo0, lo1).
 }
 cwCheck("SYS", o2qCwChk@, 1).
 o2DispInit().

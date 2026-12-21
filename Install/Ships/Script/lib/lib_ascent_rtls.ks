@@ -31,6 +31,15 @@ FUNCTION asc_rtls_wxr {
   RETURN VCRS(V(0, 0, rl["w"] * CONSTANT:DEGTORAD), rr).
 }
 
+// VHH, m/s: the speed over the ground along the line to the RTLS site (> 0 TOWARD the site, < 0 still flying away) at
+// MET met, rr (m) / vv (m/s) inertial. THE one definition (the console / log / 2EO colour in ops1q, and the RTLS TRAJ
+// display's VH = -VHH through lib_ascdisp: + AWAY from the site, that display's axis)
+FUNCTION asc_rtls_vhh {
+  PARAMETER rl, met, rr, vv.
+  LOCAL rt IS asc_rotz(rl["ef"], rl["w"] * met).
+  RETURN VDOT(vv - asc_rtls_wxr(rl, rr), VXCL(rr:NORMALIZED, rt - rr):NORMALIZED).
+}
+
 // the PPD's start attitude in use (deg above V_rel): THETA_PPD0, or THETA_PPD0_3ENG for an RTLS begun on 3 SSMEs (the
 // 3-engine PPD; asc_rtls_init sets it)
 GLOBAL asc_rtls_th0 IS ASC_RTLS_THETA_PPD0.
@@ -572,11 +581,12 @@ FUNCTION asc_rtls_m5 {
   LOCAL hd IS VDOT(uv, vrel).
   LOCAL rt IS asc_rotz(rl["ef"], rl["w"] * t).
   LOCAL toh IS VXCL(uv, rt - rr):NORMALIZED.
+  LOCAL vhh IS asc_rtls_vhh(rl, t, rr, vv).     // VHH (+ toward the site), computed once: the IF test and the #m5 log
   LOCAL atr IS ASC_FT_FACTOR * (g["K_CMD"] / 100 * ASC_PL_TO_KSP * fmax) / ms.
   LOCAL mf IS g["K_CMD"] / 100 * ASC_PL_TO_KSP * asc_rtls_mdot(asc["ssme"]).
   LOCAL tge IS MAX(0, asc_burnable(asc["ssme"]) - ASC_ET_RESERVE_FRAC * asc["et_full"]) / MAX(mf, 1e-6).
   LOCAL tgl IS 1e9.
-  IF VDOT(vrel, toh) > 0 {
+  IF vhh > 0 {
     LOCAL vl IS asc_rtls_vline(rl, t, rr, vv, 0).
     LOCAL vgo IS vl[3] - vl[0].
     LOCAL vgd IS atr * VDOT(asc_rtls_dir(rl, g["peg"], t, g["hold"]), vrel:NORMALIZED) + ASC_RTLS_A_MECO[1] * vl[0].
@@ -590,7 +600,7 @@ FUNCTION asc_rtls_m5 {
     LOCAL es IS asc_rtls_es_test(rr, vrel, hd, atr, vhi).
     IF es[0] { asc_rtls_esep(asc, rl, t, hd, es[1], es[2]). RETURN. }
   }
-  IF asc["log"] <> "" { LOG "#m5," + t + "," + hd + "," + VDOT(vrel, toh) + "," + tgl + "," + tge + "," + atr TO asc["log"]. }
+  IF asc["log"] <> "" { LOG "#m5," + t + "," + hd + "," + vhh + "," + tgl + "," + tge + "," + atr TO asc["log"]. }
   IF tgo <= asc_rtls_dt_pitch() + ASC_DTGD {
     SET rl["m5_by"] TO CHOOSE "LINE" IF tgl <= tge ELSE "LOW LEVEL".
     asc_rtls_ppd_start(asc, rl, t, rr, vv).

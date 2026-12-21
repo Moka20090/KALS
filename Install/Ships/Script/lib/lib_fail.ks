@@ -1,7 +1,7 @@
 @LAZYGLOBAL OFF.
 // ============================================================================
 //  LIB_FAIL.KS  --  the FAILURE SYSTEM's state: the catalog of failure codes, the pending ROWS (MET / TIG), the ACTIVE list,
-//  the real FIXES (with their delays), RAND, persistence, the lamp / log calls. NO GUI here (lib_failui.ks draws the window, S2);
+//  the real FIXES (with their delays), RAND, persistence, the SM ALERT / log calls. NO GUI here (lib_failui.ks draws the window, S2);
 //  no host is on it yet (S1 is behaviour-neutral: nothing loads this file but tests/fail_selftest.ks).
 // ============================================================================
 //  The design (catalog, GPC, software, architecture):
@@ -16,11 +16,11 @@
 //     | "DEFER" (tried again next tick: ops2q's lit burn) | "REFUSE: text"; flRegFix(code, healer) with healer(target, value).
 //     A handler of a program that ended is never called (kmLive). flInit() at a host's start clears the handlers, not the state.
 //   * flFire(code, target, value, mode, why)  = THE ENTRY: validates (known, flyable here, target, value, mode, not already failed),
-//     calls the handler, adds the ACTIVE entry, lights the lamp (cwSet) or raises the SM ALERT hook, logs. Returns the text above.
+//     calls the handler, adds the ACTIVE entry, raises the SM ALERT hook (class S only: SimSup writes no lamp or row), logs. Returns the text above.
 //   * ROWS: flAddRow(when, t, code, target, value, mode) (MET s since launch / TIG s from the burn's ignition, EVENT / CHAIN = S10);
 //     flTick(met, tig) fires the due ones (DEFER keeps it), completes the fixes. FL_MAX rows. flRand(scale, dt, rnd) = RAND.
 //   * FIX: flFix(i) starts the real fix of ACTIVE entry i (refused for a PERMANENT one / one with no fix / one already under way);
-//     flTick completes it after the delay: the healer runs, the entry goes, the lamp steps down.
+//     flTick completes it after the delay: the healer runs, the entry goes (a software alert's SM ALERT readout follows what still stands).
 //   * PERSISTENCE: flSave() / flLoad() on 1:/fail_state.txt (ACTIVE) and 1:/fail_rows.txt (ROWS); flReapply() calls the handlers again
 //     for what the vessel does not keep (why "RESTORE").
 //   * THE DLL'S LIST (coproc/Fail.cs, FailVessel.cs, KalsAddon.Fail.cs; only when ADDONS:KALS has FAILSET / FAILFIX / FAILLIST, else
@@ -33,7 +33,7 @@
 //     (flRegBind(code, fn), fn(target) -> LIST of part tokens "uid" / "uid:n") which parts the failure acts on and tells the DLL
 //     (once: a second bind is refused), so the DLL holds exactly those parts to the failure (coproc/FailEnforce.cs). A host that
 //     registers no binder, or a DLL without FAILBIND, leaves the failure kOS-only as before.
-//  Names: fl* / FL_*. Needs lib_cw (lamps) and lib_kmsg (kmLive).
+//  Names: fl* / FL_*. Needs lib_cw (the SM ALERT) and lib_kmsg (kmLive).
 // ============================================================================
 RUNONCEPATH("0:/lib/lib_cw.ks").
 
@@ -145,7 +145,7 @@ FUNCTION flMsg {                                     // The C/W text of (code, t
     IF s:LENGTH <= FL_MSG_W { RETURN s. }
     RETURN flName(code, "").
 }
-FUNCTION flLampOf {                                  // the lamp key of (code, target); "" = none
+FUNCTION flLampOf {                                  // the lamp key of (code, target); "" = none (the catalog's lamp map: no flight code reads it, SimSup writes no lamp; fail_selftest pins it)
     PARAMETER code, tg.
     IF NOT FL_CAT:HASKEY(code) { RETURN "". }
     LOCAL lm IS FL_CAT[code]["lampmap"].
@@ -247,32 +247,18 @@ FUNCTION flDllAdopt {                                // the DLL's list becomes t
     RETURN FL_ACTIVE:LENGTH.
 }
 
-// ---- the lamp
-FUNCTION flLampCls {                                 // the highest class of an ACTIVE entry on a lamp ("" = none)
-    PARAMETER lamp.
-    LOCAL m IS "".
-    FOR e IN FL_ACTIVE:COPY {
-        IF flLampOf(e["code"], e["tg"]) = lamp AND FL_CAT[e["code"]]["cls"] <> "S" { SET m TO cwMax(m, FL_CAT[e["code"]]["cls"]). }
-    }
-    RETURN m.
-}
-FUNCTION flLamp {                                    // a failure happened: its lamp / the SM ALERT
+// ---- the SM ALERT
+// SimSup never writes a C&W row or lamp (W / C): the panel shows only what the flight software / the C&W checks detect (lib_cwchk,
+// ops1q's asc_event, lib_gpc's gpcCwSync); the ACTIVE entry stays for the FAILURES window. Only class S raises the SM ALERT.
+FUNCTION flLamp {                                    // a failure happened: a class S entry raises the SM ALERT
     PARAMETER code, tg.
-    LOCAL cl IS FL_CAT[code]["cls"].
+    IF FL_CAT[code]["cls"] <> "S" { RETURN. }
     LOCAL txt IS flMsg(code, tg).
-    IF cl = "S" {
-        IF kmLive(FL_ALERT) { FL_ALERT:CALL(txt). } ELSE { cwAlert(txt). }
-        RETURN.
-    }
-    LOCAL lamp IS flLampOf(code, tg).
-    IF lamp <> "" { cwSet(lamp, cl, txt). }
+    IF kmLive(FL_ALERT) { FL_ALERT:CALL(txt). } ELSE { cwAlert(txt). }
 }
-FUNCTION flLampDown {                                // an entry went: the lamp steps down / goes out when nothing else holds it
-    PARAMETER code, tg.
-    IF FL_CAT[code]["cls"] = "S" { flSmDown(). RETURN. }   // A software alert went: the SM ALERT readout follows what still stands
-    LOCAL lamp IS flLampOf(code, tg).
-    IF lamp = "" { RETURN. }
-    cwSet(lamp, flLampCls(lamp), flMsg(code, tg)).
+FUNCTION flLampDown {                                // an entry went: a software alert's SM ALERT readout follows what still stands
+    PARAMETER code.
+    IF FL_CAT[code]["cls"] = "S" { flSmDown(). }
 }
 FUNCTION flSmDown {                                  // The SM ALERT readout shows another standing software alert, else goes dark
     FOR e IN FL_ACTIVE:COPY {
@@ -339,7 +325,7 @@ FUNCTION flFire {
 }
 
 // A failure the HOST found itself (an engine shut down from outside, a part gone): the host's own entry has already flown it, this
-// only RECORDS it (the ACTIVE entry, the lamp, the log) so the window lists it and flFire refuses a second one. Inside flFire's
+// only RECORDS it (the ACTIVE entry, the SM ALERT, the log) so the window lists it and flFire refuses a second one. Inside flFire's
 // handler it does nothing (flFire records that one). "OK" = recorded, "" = nothing to do.
 FUNCTION flNote {
     PARAMETER code, tg, vl, mode, why.
@@ -440,12 +426,12 @@ FUNCTION flFix {                                     // start the real fix of AC
     flFixSay(e["code"] + " " + e["tg"] + ": " + flFixName(i) + " IN PROGRESS, " + FL_CAT[e["code"]]["delay"] + " S").
     RETURN "OK".
 }
-FUNCTION flRemove {                                  // an entry repaired by something other than flFix's timer (a GPC swapped for the spare): it goes, the lamp steps down
+FUNCTION flRemove {                                  // an entry repaired by something other than flFix's timer (a GPC swapped for the spare): it goes, the SM ALERT readout follows
     PARAMETER i, why.
     IF i < 0 OR i >= FL_ACTIVE:LENGTH { RETURN. }
     LOCAL e IS FL_ACTIVE[i].
     FL_ACTIVE:REMOVE(i).
-    flLampDown(e["code"], e["tg"]).
+    flLampDown(e["code"]).
     flLog(why + " " + flName(e["code"], e["tg"])).
 }
 FUNCTION flFixTick {                                 // complete the fixes whose delay is over
@@ -456,7 +442,7 @@ FUNCTION flFixTick {                                 // complete the fixes whose
         IF e["fixAt"] >= 0 AND ut >= e["fixAt"] {
             IF FL_HEAL:HASKEY(e["code"]) AND kmLive(FL_HEAL[e["code"]]) { FL_HEAL[e["code"]]:CALL(e["tg"], e["val"]). }
             FL_ACTIVE:REMOVE(i).
-            flLampDown(e["code"], e["tg"]).
+            flLampDown(e["code"]).
             flLog("FIXED " + flName(e["code"], e["tg"])).
             flFixSay(e["code"] + " " + e["tg"] + ": " + (CHOOSE FL_CAT[e["code"]]["fix"] IF FL_CAT[e["code"]]["fix"] <> "" ELSE "FIX") + " DONE").
         }
@@ -587,7 +573,7 @@ FUNCTION flLoad {                                    // the files into the state
     }
     RETURN flDllAdopt().
 }
-FUNCTION flReapply {                                 // after a re-RUN / the next program: the handlers act again (why RESTORE) on what is active; lamps relit
+FUNCTION flReapply {                                 // after a re-RUN / the next program: the handlers act again (why RESTORE) on what is active; the SM ALERT raised again
     LOCAL n IS 0.
     FOR e IN FL_ACTIVE:COPY {
         IF flFlyable(e["code"]) {

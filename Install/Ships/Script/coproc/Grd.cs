@@ -425,6 +425,130 @@ namespace KalsCoproc
         Vector3d upV;
         double dynpNow;
         double cmdPo, cmdRo, cmdYo;
+        // T1346 (the owner's K484, T1340 option A): THE FOLLOW RE-MIX of the entry / GRTLS DAP. This DAP flies KSP's fly-by-wire
+        // (FBW3): KSP deflects every elevon by the same pitch + (its side) roll input. An elevon that stops following leaves the
+        // other three, and then a pitch input also rolls the orbiter (and a roll input pitches it): the moments, in the units of
+        // elevon i's deflection p + s_i r (s = its side), with c_i its lift weight and y_i its arm, are pitch = A p + B r and
+        // roll = C p + E r over the elevons that move: A = sum c, B = sum c s, C = sum c |y| s, E = sum c |y| (equal weights:
+        // n p + S r and S p + n r; the three SimSup GRTLS of 12-13 fit roll per pitch input -0.34 with E4 frozen, +0.31 with E1,
+        // theory -/+ 1/3). The inputs written are solved so the moments are the four-elevon ones (A0 p, E0 r) the loops ask for:
+        // p' = (E A0 p - B E0 r) / D, r' = (A E0 r - C A0 p) / D, D = A E - B C (both cut back together onto +-1). The one
+        // healthy elevon on the failed side then moves up to twice as far, so the solved inputs move no faster than FW_URATE
+        // per s at that elevon (the actuators: 40 deg/s over a 25 deg range = 1.6 / s): the two sides stay in step.
+        // MEASURED ONLY (failure-flight-isolated): elvFbw = each elevon's position about the CoM and its own control deflection
+        // (the live addon, KalsAddon.GrdRb.cs; c_i = the part's lift coefficient, 1 when not read); one is NOT FOLLOWING when over FW_WIN s it moved under FW_STILL deg while its
+        // same-side mate (the same input) moved over FW_MOVE, for FW_HOLD s; following again when it moves over FW_GO for FW_HOLD s.
+        // A surface at its stop or its rate limit has a mate doing the same, so it is never marked. Two on one side (D = 0)
+        // are never marked (the mate rule), so there is no solve. Faded in from FW_Q0 to FW_Q1 kPa (FBW also drives the jets).
+        // Offline (the VM, al_sim, the gate) elvFbw is null: nothing changes. C# only (the kOS twin grdTickK has none).
+        public Func<double[]> elvFbw;
+        const double FW_STILL = 0.3, FW_MOVE = 2, FW_GO = 1, FW_WIN = 1, FW_HOLD = 1, FW_Q0 = 1, FW_Q1 = 3, FW_URATE = 1.6;
+        const int FW_N = 4, FW_BUF = 128;
+        readonly double[,] fwBt = new double[FW_N, FW_BUF], fwBa = new double[FW_N, FW_BUF];
+        readonly int[] fwBn = new int[FW_N], fwBh = new int[FW_N];
+        readonly double[] fwBadT = new double[FW_N], fwGoodT = new double[FW_N], fwSide = new double[FW_N], fwC = new double[FW_N], fwY = new double[FW_N];
+        double fwLp, fwLr;      // the last solved inputs (the rate match)
+        bool fwLHave;
+        readonly int[] fwNum = new int[FW_N];
+        readonly bool[] fwStuck = new bool[FW_N];
+        bool fwOffSaid;
+        public double fwK;      // the last tick's fade (0 = no re-mix written); the selftest reads it
+        void fwOff(string why) { if (!fwOffSaid) { fwOffSaid = true; addMsg("elevon follow re-mix off: " + why); act |= 8; } }
+        double fwRange(int i, double t)
+        {
+            double lo = 1e9, hi = -1e9, t0 = t;
+            for (int k = 0; k < fwBn[i]; k++)
+            {
+                int j = (fwBh[i] - 1 - k + FW_BUF) % FW_BUF;
+                if (t - fwBt[i, j] > FW_WIN) { break; }
+                t0 = fwBt[i, j];
+                lo = Min(lo, fwBa[i, j]); hi = Max(hi, fwBa[i, j]);
+            }
+            if (t - t0 < 0.8 * FW_WIN) { return double.NaN; }    // not a full window yet
+            return hi - lo;
+        }
+        void fwTick(double t, double dtt, Vector3d sv, double qk)
+        {
+            fwK = 0;
+            if (elvFbw == null) { return; }
+            double[] a;
+            try { a = elvFbw(); } catch (Exception) { a = null; }
+            if (a == null) { return; }
+            if (a.Length != 5 * FW_N) { fwOff("not 4 elevons"); return; }
+            int nl = 0;
+            for (int i = 0; i < FW_N; i++)
+            {
+                if (double.IsNaN(a[5 * i + 3]) || double.IsInfinity(a[5 * i + 3])) { return; }
+                double y = Vdot(new Vector3d(a[5 * i], a[5 * i + 1], a[5 * i + 2]), sv);
+                fwSide[i] = y < 0 ? -1 : 1;
+                fwY[i] = Abs(y);
+                fwC[i] = a[5 * i + 4] > 0 && !double.IsInfinity(a[5 * i + 4]) ? a[5 * i + 4] : 1;
+                if (y < 0) { nl++; }
+                int rk = 0;
+                for (int j = 0; j < FW_N; j++)
+                {
+                    if (j == i) { continue; }
+                    double yj = Vdot(new Vector3d(a[5 * j], a[5 * j + 1], a[5 * j + 2]), sv);
+                    if (yj < y || (yj == y && j < i)) { rk++; }
+                }
+                fwNum[i] = rk + 1;      // lib_flfx's ELEVON 1..4: left to right by the starboard coordinate
+                fwBt[i, fwBh[i]] = t; fwBa[i, fwBh[i]] = a[5 * i + 3];
+                fwBh[i] = (fwBh[i] + 1) % FW_BUF;
+                if (fwBn[i] < FW_BUF) { fwBn[i]++; }
+            }
+            if (nl != 2) { fwOff("not 2 elevons a side"); return; }
+            var rg = new double[FW_N];
+            for (int i = 0; i < FW_N; i++) { rg[i] = fwRange(i, t); if (double.IsNaN(rg[i])) { return; } }
+            for (int i = 0; i < FW_N; i++)
+            {
+                int m = -1;
+                for (int j = 0; j < FW_N; j++) { if (j != i && fwSide[j] == fwSide[i]) { m = j; } }
+                if (rg[i] < FW_STILL && rg[m] > FW_MOVE && !fwStuck[m]) { fwBadT[i] += dtt; } else { fwBadT[i] = 0; }
+                if (rg[i] > FW_GO) { fwGoodT[i] += dtt; } else { fwGoodT[i] = 0; }
+                if (!fwStuck[i] && fwBadT[i] >= FW_HOLD)
+                {
+                    fwStuck[i] = true; fwGoodT[i] = 0;
+                    addMsg("ELEVON " + fwNum[i] + " NOT FOLLOWING (moved " + KStr(Round(rg[i], 2)) + " deg, its mate " + KStr(Round(rg[m], 1))
+                        + "): pitch / roll re-mixed over the others");
+                    act |= 8;
+                }
+                else if (fwStuck[i] && fwGoodT[i] >= FW_HOLD)
+                {
+                    fwStuck[i] = false; fwBadT[i] = 0;
+                    addMsg("ELEVON " + fwNum[i] + " following again: re-mix off for it");
+                    act |= 8;
+                }
+            }
+            int nL = 0, nR = 0;
+            for (int i = 0; i < FW_N; i++) { if (!fwStuck[i]) { if (fwSide[i] < 0) { nL++; } else { nR++; } } }
+            if ((nL == 2 && nR == 2) || nL == 0 || nR == 0) { fwLHave = false; return; }     // all follow / two on a side (no solve)
+            double w = Max(0, Min(1, (qk - FW_Q0) / (FW_Q1 - FW_Q0)));
+            if (w <= 0) { fwLHave = false; return; }
+            double A = 0, Bm = 0, C = 0, E = 0, A0 = 0, E0 = 0;
+            for (int i = 0; i < FW_N; i++)
+            {
+                A0 += fwC[i]; E0 += fwC[i] * fwY[i];
+                if (fwStuck[i]) { continue; }
+                A += fwC[i]; Bm += fwC[i] * fwSide[i]; C += fwC[i] * fwY[i] * fwSide[i]; E += fwC[i] * fwY[i];
+            }
+            double d = A * E - Bm * C;
+            if (d < 0.2 * A * E) { fwLHave = false; return; }
+            double p = cmdPo, r = cmdRo;
+            double p2 = (E * A0 * p - Bm * E0 * r) / d, r2 = (A * E0 * r - C * A0 * p) / d;
+            double k = Max(1, Max(Abs(p2), Abs(r2)));
+            p2 = p2 / k; r2 = r2 / k;
+            if (fwLHave)        // the rate match: the moving elevon that would move fastest moves at FW_URATE at most
+            {
+                double dp = p2 - fwLp, dr = r2 - fwLr, mx = 0;
+                for (int i = 0; i < FW_N; i++) { if (!fwStuck[i]) { mx = Max(mx, Abs(dp + fwSide[i] * dr)); } }
+                double lim = FW_URATE * dtt;
+                if (mx > lim) { p2 = fwLp + dp * lim / mx; r2 = fwLr + dr * lim / mx; }
+            }
+            fwLp = p2; fwLr = r2; fwLHave = true;
+            cmdPo = p + (p2 - p) * w;
+            cmdRo = r + (r2 - r) * w;
+            fwK = w;
+        }
         int act;
         string flush;
         double wc0, wc1, wc2;
@@ -641,6 +765,7 @@ namespace KalsCoproc
             double cmdY = grdPI(2, (rc - wr) / (GRD_T_Y * auY), kc, dtt);
             if (!grdSs) { cmdR = clampV(cmdR + grdYjr * cmdY, 1); }        // l.406
             cmdPo = cmdP; cmdRo = cmdR; cmdYo = cmdY;                      // l.411 grdU, l.412 FBW3 (kOS's)
+            fwTick(t, dtt, sv, dynpNow * ATMTOKPA);                         // T1346: the follow re-mix of FBW3's pitch / roll (live only)
             if (grdCsv != "" && Mod(grdN, GRD_LOG_EVERY) == 0)            // l.413
             {
                 Structure ph = inp[GrdIn.PH];

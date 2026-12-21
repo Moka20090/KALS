@@ -27,6 +27,9 @@ GLOBAL _log_dT          IS 0.  // minimum interval between rows, s
 GLOBAL _log_lastTime    IS -1.  // TIME:SECONDS of the last row; -1 = none yet
 GLOBAL _log_filePath    IS "".  // path of the CSV being written
 GLOBAL _log_ready       IS FALSE.  // TRUE once initLogFlight has succeeded
+GLOBAL _log_cs          IS FALSE.  // the row built + written by the DLL (ADDONS:KALS:FLOGROW, coproc/KalsAddon.FlLog.cs)
+GLOBAL _log_kosKeys    IS LIST().    // the keys kOS reads itself (the DLL samples the plain vessel reads: FLOGSAMPLED); all of them in CHECK mode and without the DLL
+GLOBAL _log_check       IS EXISTS("0:/logs/flight_log_check.flag").  // CHECK mode: kOS writes the real row too; the DLL writes <csv>.cs and compares
 
 // initLogFlight(dT, delegateLexicon [, cfgPath]): reads the config file and starts the CSV log.
 //   dT: minimum logging interval, s. delegateLexicon: name -> zero-argument delegate returning the value.
@@ -89,7 +92,33 @@ FUNCTION initLogFlight {
   SET _log_dT       TO dT.
   SET _log_lastTime TO -1.
   SET _log_ready    TO TRUE.
+  IF ADDONS:AVAILABLE("KALS") { IF ADDONS:KALS:HASSUFFIX("FLOGROW") { SET _log_cs TO TRUE. } }
+  SET _log_kosKeys TO _log_activeKeys.
+  IF _log_cs {
+    LOCAL keyL IS LIST().
+    FOR key IN _log_activeKeys { keyL:ADD(key). }
+    IF ADDONS:KALS:FLOGSETUP(LIST(_log_filePath, header, _log_check, keyL)) <> "" { SET _log_cs TO FALSE. }
+    ELSE IF NOT _log_check AND ADDONS:KALS:HASSUFFIX("FLOGSAMPLED") {
+      // the keys the DLL reads from the vessel itself: kOS calls no delegate for them (CHECK mode calls them all, to compare)
+      LOCAL smp IS ADDONS:KALS:FLOGSAMPLED.
+      SET _log_kosKeys TO LIST().
+      FOR key IN _log_activeKeys { IF NOT smp:CONTAINS(key) { _log_kosKeys:ADD(key). } }
+    }
+  }
 
+}
+
+// the row's text from a values list (vals[0] = now), logFlight's own rule: CHECK mode and the DLL-failure fallback
+FUNCTION flRowText {
+  PARAMETER vals.
+  LOCAL row IS "" + ROUND(vals[0], 4).
+  LOCAL i IS 1.
+  UNTIL i >= vals:LENGTH {
+    LOCAL val IS vals[i].
+    IF val:ISTYPE("Scalar") { SET row TO row + "," + ROUND(val, 6). } ELSE { SET row TO row + "," + val. }
+    SET i TO i + 1.
+  }
+  RETURN row.
 }
 
 // logFlight(): call every loop iteration. Appends one CSV row (UT, val1, val2, ...), at most one per
@@ -107,7 +136,28 @@ FUNCTION logFlight {
     RETURN.
   }
 
-  // Build the row: time rounded to 4 decimals, scalars to 6, other values as text.
+  // Build the row: time rounded to 4 decimals, scalars to 6, other values as text (with the DLL: it takes the values, kOS builds no row).
+  IF _log_cs {
+    LOCAL vals IS LIST(now).
+    FOR key IN _log_kosKeys { vals:ADD(_log_delegates[key]:CALL()). }
+    LOCAL kosRow IS "".
+    IF _log_check { SET kosRow TO flRowText(vals). }
+    IF ADDONS:KALS:FLOGROW(vals, kosRow) = "" {
+      IF _log_check { LOG kosRow TO _log_filePath. }
+      SET _log_lastTime TO now.
+      RETURN.
+    }
+    SET _log_cs TO FALSE.   // the DLL failed: this row and the rest are kOS's
+    IF _log_kosKeys:LENGTH < _log_activeKeys:LENGTH {   // the DLL sampled some columns: kOS reads every one now
+      SET vals TO LIST(now).
+      FOR key IN _log_activeKeys { vals:ADD(_log_delegates[key]:CALL()). }
+      SET _log_kosKeys TO _log_activeKeys.
+    }
+    LOCAL rowF IS flRowText(vals).
+    LOG rowF TO _log_filePath.
+    SET _log_lastTime TO now.
+    RETURN.
+  }
   LOCAL row IS "" + ROUND(now, 4).
 
   FOR key IN _log_activeKeys {

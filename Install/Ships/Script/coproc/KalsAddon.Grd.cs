@@ -22,11 +22,13 @@ namespace KalsCoproc
             // Direction * Vector = Rotation * (Vector3)(Vector3d)u, the Vector3 back as doubles)
             grdHost = new GrdHost(s => ((kOS.Suffixed.Vector)s).ToVector3D(), v => new kOS.Suffixed.Vector(v),
                 (deg, axis, u) => { Vector3 r = Quaternion.AngleAxis((float)deg, (Vector3)axis) * (Vector3)u; return new Vector3d(r.x, r.y, r.z); });
+            grdHost.ElvFbw = ElvFbwRead;      // T1346: the elevons' measured FBW deflections for the follow re-mix
             AddSuffix("GRDTICK", new OneArgsSuffix<Structure, ListValue>(l => grdHost.Tick(shared.Cpu, l)));
             AddSuffix("GRDERROR", new Suffix<StringValue>(() => new StringValue(grdHost.Error)));
             AddSuffix("GRDREADY", new Suffix<BooleanValue>(() => BooleanValue.True));
             AddSuffix("GRDKB", new Suffix<BooleanValue>(() => BooleanValue.True));
             AddSuffix("GRDN", new Suffix<ScalarValue>(() => ScalarValue.Create(grdHost.Ticks)));
+            RegisterEntryIn();       // T1324: DAPTICKV / GRDTICKV / the CHECK twins (KalsAddon.EntryIn.cs)
         }
     }
 }

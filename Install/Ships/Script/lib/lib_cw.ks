@@ -144,6 +144,26 @@ FUNCTION cwRaise {
     IF lg AND KM_LOG <> "" AND SOCK_LOG { LOG ROUND(cwUt(), 1) + " [" + cls + "] C&W " + k + " " + txt0 TO KM_LOG. }
     cwAdd(k, cls, txt).
 }
+FUNCTION cwNewRow {                                  // a NEW fault on a lamp whose active row says something else: the old row stays listed (detached), the new one goes on top, never replaced
+    PARAMETER k, cls, txt0.
+    LOCAL txt IS txt0:TOUPPER.
+    LOCAL i IS cwActiveRow(k).
+    IF i < 0 { RETURN FALSE. }
+    LOCAL rw IS CW_ROWS[i].
+    IF rw[1] = txt { RETURN FALSE. }
+    SET rw[5] TO FALSE.                              // the old row no longer follows the lamp's text (a clear still greens it)
+    SET CW_LAMP[k] TO cwMax(cwLampCls(k), cls).
+    IF KM_LOG <> "" AND SOCK_LOG { LOG ROUND(cwUt(), 1) + " [" + cls + "] C&W " + k + " " + txt0 TO KM_LOG. }
+    cwAdd(k, cls, txt).
+    RETURN TRUE.
+}
+FUNCTION cwAgain {                                   // T1338: a NEW fault joined a lamp that already stands (same class, other words): the alarm sounds again if the crew had pressed it
+    PARAMETER k.
+    LOCAL i IS cwActiveRow(k).
+    IF i < 0 { RETURN. }
+    LOCAL rw IS CW_ROWS[i].
+    IF rw[3] { SET rw[3] TO FALSE. SET CW_VIS TO TRUE. cwBump(). }
+}
 FUNCTION cwClear {
     PARAMETER k.
     IF NOT CW_LAMP:HASKEY(k) { RETURN. }

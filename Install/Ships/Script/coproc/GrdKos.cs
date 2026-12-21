@@ -33,6 +33,7 @@ namespace KalsCoproc
         readonly Func<Vector3d, Structure> vout;
         readonly Func<double, Vector3d, Vector3d, Vector3d> aax;
         public string Error = "";
+        public Func<double[]> ElvFbw { set { grd.elvFbw = value; } }      // T1346: the elevons' measured FBW deflections (KalsAddon.GrdRb.cs)
         public int Ticks = 0;
         public GrdHost(Func<Structure, Vector3d> i, Func<Vector3d, Structure> o, Func<double, Vector3d, Vector3d, Vector3d> a)
         { vin = i; vout = o; aax = a; }

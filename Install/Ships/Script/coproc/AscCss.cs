@@ -87,7 +87,7 @@ namespace KalsCoproc
         // ------------------------------------------------------------ constants (lib_ascent_css's ASC_CSS_*)
         double RHC, DB, EXP, EXP2P, QMAX1, QMAX, YMAX1, YMAX, CAP_W, CAP_T, RMAX, KA, WAUTO, RET_DEG, RET_W, RET_T, T, TI, IMAX, AMIN,
             AUTH_K, AUTH_N, WARP_KT, FF_TAU, LOG_EVERY, FLUSH, KB_MODE, KB_FULL, KB_RISE, KB_MIN, KB_TAP, KB_STEPS, KB_STICK_T,
-            GAM_MAX, V_MIN, AUTH_KS, TC, AF, TF, TG, HY_ON, HY_W, HY_VMIN;
+            GAM_MAX, V_MIN, VH_MIN, VH_HYS, AUTH_KS, TC, AF, TF, TG, HY_ON, HY_W, HY_VMIN;
 
         // ------------------------------------------------------------ the state (the ascCss lexicon's keys)
         public class Hold                   // "hp" / "hr": the hold, its frame kind, its timer, its frame's turn, its last target
@@ -101,6 +101,8 @@ namespace KalsCoproc
         Lexicon lx;
         public double t, n, rt0, bufn;
         public bool s1, cp, cr, ret;
+        public bool k3;                                     // ascCss["k3"]: frame 3, the frozen heading (stage 2, low horizontal speed)
+        public Vector3d az3;                                // ascCss["az3"]: that heading, carried along the horizon
         public string law, csv, buf;
         public Structure authS;
         public readonly double[] authD = new double[3];
@@ -153,6 +155,7 @@ namespace KalsCoproc
             KB_FULL = G(e, "ASC_CSS_KB_FULL"); KB_RISE = G(e, "ASC_CSS_KB_RISE"); KB_MIN = G(e, "ASC_CSS_KB_MIN");
             KB_TAP = G(e, "ASC_CSS_KB_TAP"); KB_STEPS = G(e, "ASC_CSS_KB_STEPS"); KB_STICK_T = G(e, "ASC_CSS_KB_STICK_T");
             GAM_MAX = G(e, "ASC_CSS_GAM_MAX"); V_MIN = G(e, "ASC_CSS_V_MIN");
+            VH_MIN = G(e, "ASC_CSS_VH_MIN"); VH_HYS = G(e, "ASC_CSS_VH_HYS");
             AUTH_KS = G(e, "ASC_CSS_AUTH_KS"); TC = G(e, "ASC_CSS_TC"); AF = G(e, "ASC_CSS_AF"); TF = G(e, "ASC_CSS_TF");
             TG = G(e, "ASC_CSS_TG");
             HY_ON = G(e, "ASC_CSS_HY_ON"); HY_W = G(e, "ASC_CSS_HY_W"); HY_VMIN = G(e, "ASC_CSS_HY_VMIN");
@@ -160,6 +163,7 @@ namespace KalsCoproc
             lx = (Lexicon)e.Get("ascCss");
             wr.Clear(); wrs.Clear(); stop = false;
             t = Num(K("t")); n = Num(K("n")); rt0 = Num(K("rt0")); bufn = Num(K("bufn"));
+            k3 = Has("k3") && Bool(K("k3")); az3 = Has("az3") ? e.Vec(K("az3")) : new Vector3d(0, 0, 1);
             s1 = Bool(K("s1")); cp = Bool(K("cp")); cr = Bool(K("cr")); ret = Bool(K("ret"));
             law = K("law").ToString(); csv = K("csv").ToString(); buf = K("buf").ToString();
             authS = K("auth");
@@ -225,12 +229,33 @@ namespace KalsCoproc
         {
             if (k == 1) { return e.Look(vs, up); }
             if (k == 2) { return e.Look(Vector3d.Exclude(up, vo), up); }
+            if (k == 3) { return e.Look(az3, up); }
             return e.Euler(new Vector3d(0, 0, 0));
         }
 
         double Kind()                                       // ascCssKind
         {
-            if (!s1) { return 2; }
+            if (!s1)
+            {
+                Vector3d vhv = Vector3d.Exclude(up, vo);
+                if (k3)                                     // frame 3: the heading carried along the horizon
+                {
+                    az3 = Vector3d.Exclude(up, az3).normalized; W("az3");
+                    if (vhv.magnitude > VH_MIN + VH_HYS) { k3 = false; W("k3"); return 2; }
+                    return 3;
+                }
+                if (vhv.magnitude < VH_MIN)                 // the track's heading now (the nose's, then its top's, if there is none)
+                {
+                    Vector3d a = vhv;
+                    if (a.magnitude < 1) { a = Vector3d.Exclude(up, Fore(fq)); }
+                    if (a.magnitude < 0.1) { a = Vector3d.Exclude(up, Top(fq)); }
+                    az3 = a.normalized; W("az3");
+                    k3 = true; W("k3");
+                    return 3;
+                }
+                return 2;
+            }
+            if (k3) { k3 = false; W("k3"); }
             if (vs.magnitude < V_MIN || Vector3d.Angle(vs, up) < 90 - GAM_MAX) { return 0; }
             return 1;
         }
@@ -254,15 +279,18 @@ namespace KalsCoproc
         Quaternion Held(IAscEnv e, Hold o)                  // ascCssHeld
         {
             double k = Kind();
+            bool skip = false;
             if (k != o.k)
             {
+                bool f3 = k == 3 || o.k == 3;
                 Quaternion d0 = Frame(e, o.k) * o.q;
                 o.q = e.Inverse(Frame(e, k)) * d0; W(o.h);
                 o.k = k; W(o.h + "k");
+                if (f3) { o.w = new Vector3d(0, 0, 0); o.hasW = true; W(o.h + "w"); skip = true; }   // the frame's turn changes at once: learn it again (not from this tick's step)
             }
             Quaternion d = Frame(e, k) * o.q;
             double tt = now;
-            if (o.T > 0 && tt > o.T)
+            if (!skip && o.T > 0 && tt > o.T)
             {
                 double dt = tt - o.T;
                 Quaternion p = o.d;
@@ -288,6 +316,7 @@ namespace KalsCoproc
             double k = Kind();
             Quaternion d = Frame(e, k);
             double tt = now;
+            if (fm.k >= 0 && k != fm.k && (k == 3 || fm.k == 3)) { fm.w = new Vector3d(0, 0, 0); fm.hasW = true; W("fmw"); }
             if (k == fm.k && fm.T > 0 && tt > fm.T)
             {
                 double dt = tt - fm.T;
@@ -682,6 +711,8 @@ namespace KalsCoproc
                 case "u": return L3(u);
                 case "buf": return new StringValue(buf);
                 case "bufn": return ScalarValue.Create(bufn);
+                case "k3": return new BooleanValue(k3);
+                case "az3": return e.MakeVec(az3);
             }
             Hold o = Pre(k, "hp") ? hp : Pre(k, "hr") ? hr : Pre(k, "hy") ? hy : Pre(k, "fm") ? fm : null;
             if (o == null) throw new InvalidOperationException("no key " + k);

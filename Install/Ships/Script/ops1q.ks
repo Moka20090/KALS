@@ -198,6 +198,7 @@ IF ASC_O6_PRE AND EXISTS("0:/ops6q.ks") {
 }
 FUNCTION asc_o6_path {                 // ops6q to run (and its libraries' loads with it)
   SET O6_KSM_GO TO ASC_O6_KSM.
+  asc_pmh_off("OPS 6").                // T1162: the hand-off hold's own arm next (the axes keep its last command meanwhile)
   asc_ho_hold().
   RETURN CHOOSE "0:/ksm/ops6q.ksm" IF ASC_O6_KSM ELSE "0:/ops6q.ks".
 }
@@ -239,14 +240,164 @@ FUNCTION asc_ho_hold {
   LOCAL hoCc IS asc["css_c"].
   LOCAL hoLg IS ASC_LGON.
   LOCAL hoRs IS ADDONS:KALS:HOHOLD(LIST(ASC_HO_CS_FLY, hoTg, hoCc[0], hoCc[1], ADDONS:KALS:FBWCTRL(),
-    LIST(ASC_CSS_QMAX, ASC_CSS_YMAX, ASC_CSS_RMAX, ASC_CSS_T, ASC_CSS_KA, ASC_CSS_WAUTO, ASC_CSS_AMIN, ASC_CSS_AUTH_K,
-         ASC_CSS_WARP_KT, ASC_CSS_TI, ASC_CSS_IMAX, ASC_CSS_RHC, ASC_CSS_DB, ASC_CSS_EXP, ASC_CSS_CAP_W, ASC_CSS_CAP_T,
+    LIST(ASC_CSS_QMAX, ASC_CSS_YMAX, ASC_CSS_RMAX, ASC_ORB_T, ASC_CSS_KA, ASC_CSS_WAUTO, ASC_CSS_AMIN, ASC_CSS_AUTH_K,
+         ASC_CSS_WARP_KT, ASC_CSS_TI, ASC_ORB_IMAX, ASC_CSS_RHC, ASC_CSS_DB, ASC_CSS_EXP, ASC_CSS_CAP_W, ASC_CSS_CAP_T,
          ASC_CSS_AUTH_N, ASC_HO_CS_TMAX),
     ascCssErr(hoFc:FOREVECTOR, hoFc:TOPVECTOR, hoFc:STARVECTOR, hoTg), SHIP:ANGULARVEL * 57.2958, hoLg)).
+  asc_pmh_mode(TRUE, TRUE).              // T1303: the hand-off: the orbiter alone, the entry law once the attitude is captured (AUTO axes)
   IF asc["log"] <> "" {
     LOG "#ho," + asc_met() + ",C# HAND-OFF HOLD " + (CHOOSE "FLYING" IF ASC_HO_CS_FLY ELSE "SHADOW") + " (CSS "
       + (CHOOSE "PITCH " IF hoCc[0] ELSE "") + (CHOOSE "ROLL/YAW " IF hoCc[1] ELSE "") + (CHOOSE "" IF hoCc[0] OR hoCc[1] ELSE "OFF ")
       + ")" + (CHOOSE "" IF hoRs = "" ELSE ": " + hoRs) TO asc["log"].
+  }
+}
+
+// T1162: THE POST-MECO HOLD THROUGH THE FLY-BY-WIRE HANDLER. From MECO on (MECO, ET SEP, the clearing translation,
+// HOPREP / OMS2PLAN) and at the main loop's end into ops2q (ASC_O2_DIR: the cooked hold of T726) or OPS 6 (asc_ho_dir,
+// until asc_ho_hold's own arm at the RUNPATH) the attitude is held by the addon's hand-off hold (KalsAddon.HoHold.cs:
+// ascCssTickA's attitude-error law by default) with both CSS axes AUTO. It runs in the fly-by-wire handler after AFBW, so a live stick cannot
+// replace it as it replaced kOS's cooked steering here (T1159 / T1160: kOS's raw and cooked controls both act before
+// AFBW; a stick past AFBW's threshold took the axes). Its target is refreshed each pass (HOHOLDTGT: asc_dir), at the end
+// each second (a trigger); its integrators start at 0 (the SSMEs' trim means nothing on the RCS). Since T1303 / T1307 it is
+// THE ORBITER DAP (the name in the logs and messages) and the C# side flies the orbiter's own laws in it (asc_pmh_mode: the
+// attitude-error law, then lib_grdap's entry law; asc_pmh_o2set: the ORBIT DAP's law on a hand-off to ops2q). kOS's cooked steering
+// stays locked under it: the fallback, 0.5 s after the hold lets go (no addon or an older DLL, ASC_PMH_ON FALSE,
+// ASC_PMH_NMAX arms used, kOS silent ASC_PMH_TMAX s). Not while another flies the axes: the C# ascent DAP, the EO DAP,
+// CSS (its FBW3 releases the hold; on its return the hold is armed again), SW 01 AUTO DAP LOST (the stick flies).
+IF NOT (DEFINED ASC_PMH_ON) { GLOBAL ASC_PMH_ON IS TRUE. }
+IF NOT (DEFINED ASC_PMH_TMAX) { GLOBAL ASC_PMH_TMAX IS 60. }   // s without kOS's refresh: the hold lets go (a stopped program)
+// deg/s: the roll's own rate cap (pitch / yaw stay at ASC_CSS_WAUTO 2: 1.4-2.6 deg/s2 of RCS after the sep; the roll has 9-21, and
+// T1139's roll to heads up flew at 20-37 deg/s on the steering; ASC_CSS_KA 0.625 x 10 = 6.25 deg/s2 to stop it: inside the authority)
+IF NOT (DEFINED ASC_PMH_WROLL) { GLOBAL ASC_PMH_WROLL IS 10. }
+GLOBAL ASC_PMH_NMAX IS 20.            // arms a flight at most (then the cooked steering alone)
+GLOBAL ASC_PMH_FLY IS FALSE.          // this program armed the hold and has not let it go
+GLOBAL ASC_PMH_N IS 0.                // arms so far
+GLOBAL ASC_PMH_RT IS 0.               // the end's refresh trigger: its next run (TIME:SECONDS)
+GLOBAL ASC_PMH_TGD IS { RETURN SHIP:FACING. }.   // the end's target
+GLOBAL ASC_PMH_WANT IS { RETURN FALSE. }.        // the end's: the hold still wanted (FALSE: refreshes stop, the next program has it)
+// T1303: the C# hold's mode (HOHOLDMODE): the orbiter alone (a hand-off's, after the ET SEP: its own authority) and the entry
+// law allowed (the hand-off's hold, AUTO axes: HOPREP on: lib_grdap's law once the attitude is captured); returns the mode
+// flying (0 none, 1 attitude-error law, 2 the entry law). Without the call, or an older DLL: the attitude law as before.
+GLOBAL ASC_PMH_MD IS 0.
+GLOBAL ASC_PMH_HO IS FALSE.           // the end's hold is the hand-off's (asc_pmh_end)
+// T1307: the hold of a hand-off to ops2q (a nominal ascent, an ATO / AOA) flies the ORBIT DAP's law (ADDONS:KALS:HOHOLDO2) from MECO
+GLOBAL ASC_PMH_O2 IS FALSE.           // the end's hold is the hand-off to ops2q's (asc_pmh_end)
+GLOBAL ASC_PMH_O2M IS FALSE.          // the C# hold flies the ORBIT DAP's law now
+GLOBAL ASC_PMH_O2K IS -1.             // ops2q.ks exists: 1 / 0 (-1: not asked yet)
+FUNCTION asc_o2_path {                // this flight's post-MECO hold goes on to ops2q: a nominal ascent, an ATO (the AOA is chosen in ops2q)
+  IF NOT ASC_ORB_O2 { RETURN FALSE. }
+  IF NOT (asc["abort"] = "" OR asc["abort"] = "ATO") { RETURN FALSE. }
+  IF ASC_PMH_O2K < 0 { SET ASC_PMH_O2K TO CHOOSE 1 IF EXISTS("0:/ops2q.ks") ELSE 0. }
+  RETURN ASC_PMH_O2K = 1.
+}
+FUNCTION asc_pmh_o2set {                 // the hold's law: TRUE = the ORBIT DAP's (an older DLL without HOHOLDO2: Law A as before)
+  PARAMETER on.
+  IF NOT ADDONS:HASSUFFIX("KALS") { RETURN. }
+  IF NOT ADDONS:KALS:HASSUFFIX("HOHOLDO2") { RETURN. }
+  SET ASC_O2_P[0] TO on.
+  LOCAL m IS ADDONS:KALS:HOHOLDO2(ASC_O2_P).
+  IF m = ASC_PMH_O2M { RETURN. }
+  SET ASC_PMH_O2M TO m.
+  IF m { asc_event(asc, "ORBITER DAP: THE ORBIT DAP LAW FLIES THE HOLD"). }
+  ELSE { asc_note(asc, "ORBITER DAP: ORBIT DAP LAW OFF"). }
+}
+FUNCTION asc_pmh_mode {
+  PARAMETER orb, grd.
+  IF NOT ADDONS:HASSUFFIX("KALS") { RETURN. }
+  IF NOT ADDONS:KALS:HASSUFFIX("HOHOLDMODE") { RETURN. }
+  SET ASC_ORB_P[0] TO orb.
+  SET ASC_ORB_P[1] TO grd.
+  LOCAL m IS ADDONS:KALS:HOHOLDMODE(ASC_ORB_P).
+  IF m = ASC_PMH_MD { RETURN. }
+  IF m = 2 { asc_event(asc, "ORBITER DAP: ENTRY LAW (ALPHA / LIFT) CAPTURED"). }
+  ELSE IF ASC_PMH_MD = 2 { asc_note(asc, "ORBITER DAP: ATTITUDE LAW"). }
+  SET ASC_PMH_MD TO m.
+}
+FUNCTION asc_pmh_modes {              // the pass's: from the sep of a hand-off the orbiter flies alone; its HOPREP / DONE hold is the entry attitude
+  PARAMETER ph.
+  LOCAL hof IS asc["abort"] = "TAL" OR asc["abort"] = "RTLS" OR asc["abort"] = "CONT".
+  LOCAL orb IS hof AND asc["t_sep"] > 0.
+  asc_pmh_mode(orb, orb AND asc["ho"]:LENGTH > 0 AND (ph = "HOPREP" OR ph = "DONE")).
+  asc_pmh_o2set(asc_o2_path()).            // T1307: a hand-off to ops2q: the orbit DAP's law from MECO
+}
+FUNCTION asc_pmh_ok {                 // the addon flies it
+  IF NOT ASC_PMH_ON { RETURN FALSE. }
+  IF NOT ADDONS:HASSUFFIX("KALS") { RETURN FALSE. }
+  RETURN ADDONS:KALS:HASSUFFIX("HOHOLDTGT").
+}
+FUNCTION asc_pmh_log {
+  PARAMETER s.
+  IF asc["log"] <> "" { LOG "#pmh," + asc_met() + "," + s TO asc["log"]. }
+}
+FUNCTION asc_pmh_arm {                // TRUE: flying on tg
+  PARAMETER tg, why.
+  IF ASC_PMH_N >= ASC_PMH_NMAX { RETURN FALSE. }
+  SET ASC_PMH_N TO ASC_PMH_N + 1.
+  LOCAL pmFc IS SHIP:FACING.
+  LOCAL pmRs IS ADDONS:KALS:HOHOLD(LIST(TRUE, tg, FALSE, FALSE, LIST(0, 0, 0),
+    LIST(ASC_CSS_QMAX, ASC_CSS_YMAX, ASC_CSS_RMAX, ASC_ORB_T, ASC_CSS_KA, ASC_CSS_WAUTO, ASC_CSS_AMIN, ASC_CSS_AUTH_K,
+         ASC_CSS_WARP_KT, ASC_CSS_TI, ASC_ORB_IMAX, ASC_CSS_RHC, ASC_CSS_DB, ASC_CSS_EXP, ASC_CSS_CAP_W, ASC_CSS_CAP_T,
+         ASC_CSS_AUTH_N, ASC_PMH_TMAX),
+    ascCssErr(pmFc:FOREVECTOR, pmFc:TOPVECTOR, pmFc:STARVECTOR, tg), SHIP:ANGULARVEL * 57.2958, ASC_LGON, "ORBITER DAP",
+    ASC_PMH_WROLL)).
+  SET ASC_PMH_FLY TO pmRs = "".
+  asc_pmh_log("ARM " + ASC_PMH_N + " " + why + "," + (CHOOSE "FLYING" IF ASC_PMH_FLY ELSE pmRs)).
+  IF ASC_PMH_N = 1 {
+    asc_note(asc, "ORBITER DAP (POST-MECO HOLD): " + (CHOOSE "C# (FBW)" IF ASC_PMH_FLY ELSE "STEERING: " + pmRs)).
+    IF ASC_PMH_FLY { asc_event(asc, "ORBITER DAP ON AT MECO"). }   // T1303: the orbiter's DAP loop flies from MECO, not from the OPS 6 boot
+  }
+  RETURN ASC_PMH_FLY.
+}
+FUNCTION asc_pmh_off {                // let go: the cooked steering under it flies on (its integrators cleared)
+  PARAMETER why.
+  IF NOT ASC_PMH_FLY { RETURN. }
+  SET ASC_PMH_FLY TO FALSE.
+  LOCAL pmOk IS ADDONS:KALS:HOHOLDOFF.
+  SET ASC_PMH_O2M TO FALSE.
+  STEERINGMANAGER:RESETPIDS().
+  asc_pmh_log("OFF " + why).
+}
+FUNCTION asc_pmh_pass {               // the main loop, each pass after the C# DAP's block and the relock
+  IF NOT ASC_PMH_FLY AND asc["t_meco"] < 0 AND asc["t_sep"] <= 0 { RETURN. }   // before MECO: nothing (the ascent's IPU)
+  LOCAL ph IS asc["phase"].
+  LOCAL pmW IS ph = "MECO" OR ph = "ETSEP" OR ph = "ETCLR" OR ph = "HOPREP" OR ph = "OMS2PLAN" OR (ph = "DONE" AND ASC_PMH_FLY).
+  IF pmW { SET pmW TO NOT (asc["csd"] OR ascDap["on"] OR ascCss["on"]). }
+  IF pmW { SET pmW TO NOT asc_sw1(). }
+  IF NOT pmW { asc_pmh_off(ph). RETURN. }
+  IF NOT asc_pmh_ok() { RETURN. }
+  IF ASC_PMH_FLY {
+    IF ADDONS:KALS:HOHOLDTGT(asc_dir) { asc_pmh_modes(ph). RETURN. }
+    SET ASC_PMH_FLY TO FALSE.
+    asc_pmh_log("LOST " + ph).        // let go in C# (a FBW3 / FBWOFF / timeout): armed again
+  }
+  asc_pmh_arm(asc_dir, ph).
+  asc_pmh_modes(ph).
+}
+FUNCTION asc_pmh_end {                // the main loop's end: the hold on into ops2q / OPS 6 on tgd, refreshed each second while wnt
+  PARAMETER tgd, wnt, ho IS FALSE, o2 IS FALSE.   // ho: the hand-off's (T1303: the orbiter alone, the entry law); o2: the hand-off to ops2q's (T1307: the orbit DAP's law)
+  IF NOT asc_pmh_ok() OR asc_sw1() { asc_pmh_off("END"). RETURN. }
+  LOCAL pmOn IS FALSE.
+  IF ASC_PMH_FLY { SET pmOn TO ADDONS:KALS:HOHOLDTGT(tgd:CALL()). }
+  IF NOT pmOn {
+    SET ASC_PMH_FLY TO FALSE.
+    IF NOT asc_pmh_arm(tgd:CALL(), "END") { RETURN. }
+  }
+  SET ASC_PMH_TGD TO tgd.
+  SET ASC_PMH_WANT TO wnt.
+  SET ASC_PMH_HO TO ho.
+  SET ASC_PMH_O2 TO o2.
+  asc_pmh_mode(ho, ho).
+  asc_pmh_o2set(o2).
+  SET ASC_PMH_RT TO TIME:SECONDS + 1.
+  asc_pmh_log("END").
+  WHEN TIME:SECONDS >= ASC_PMH_RT THEN {
+    IF NOT ASC_PMH_FLY { RETURN FALSE. }
+    IF NOT ASC_PMH_WANT:CALL() { SET ASC_PMH_FLY TO FALSE. RETURN FALSE. }   // the next program took the attitude
+    IF NOT ADDONS:KALS:HOHOLDTGT(ASC_PMH_TGD:CALL()) { SET ASC_PMH_FLY TO FALSE. RETURN FALSE. }
+    asc_pmh_mode(ASC_PMH_HO, ASC_PMH_HO).
+    asc_pmh_o2set(ASC_PMH_O2).
+    SET ASC_PMH_RT TO TIME:SECONDS + 1.
+    RETURN TRUE.
   }
 }
 
@@ -285,11 +436,14 @@ LOCAL asc IS LEXICON("phase", "PAD", "t_lo", -1, "s1", asc_s1_new(), "srbs", LIS
 LOCAL asc_dir IS SHIP:FACING.
 LOCAL asc_thr IS 0.
 // the caution & warning panel. asc_event hands every fault line to cwFromAsc (lib_cw's CW_MAP_ASC); the SSME-out detector's own
-// "SSME k FAIL" lights MPS red. The one check here: a lit SSME under CW_PC_LOW x its expected thrust for CW_PC_LOW_S s (a degraded
-// engine the detector, which calls it out at 30 %, still flies on) = MPS CAUTION "SSME k PC LOW"; it steps back when the thrust does.
+// "SSME k FAIL" lights MPS red. The one check here: a lit SSME under CW_PC_LOW (92 %) x its commanded thrust (the throttle x the
+// engine's MAXPOSSIBLETHRUST: the limiter at 100 %, so a thrust-limiter cap shows; AVAILABLETHRUST follows the limiter and would hide it)
+// for CW_PC_LOW_S s (a degraded engine the detector, which calls it out at 30 %, still flies on) = MPS CAUTION "SSME k THRUST n PCT";
+// it steps back when the thrust is CW_HYST points above the limit.
 FUNCTION ascCwMet { RETURN asc_met_of(asc). }
 LOCAL ascCwDeb IS LEXICON().
-LOCAL ascCwPc IS FALSE.
+LOCAL ascCwPc IS "".                         // the SSME whose THRUST caution is lit ("" = none)
+LOCAL ascCwTx IS "".                         // ... and its row's words
 FUNCTION ascCwChk {
   PARAMETER ut.
   IF asc["t_lo"] < 0 OR asc["t_meco"] >= 0 OR NOT asc:HASKEY("eo") { RETURN. }
@@ -298,16 +452,19 @@ FUNCTION ascCwChk {
   LOCAL alive IS LEXICON().
   FOR en IN es { SET alive[en:UID] TO TRUE. }
   LOCAL who IS "".
+  LOCAL pct IS 0.
   FOR rc IN asc["eo"]["recs"] {
     IF NOT rc["done"] AND alive:HASKEY(rc["uid"]) AND NOT adOut:HASKEY(rc["k"]) {
       LOCAL en IS rc["en"].
-      IF cwDeb(ascCwDeb, rc["k"], cwPcLow(en:IGNITION, asc_thr, en:AVAILABLETHRUST, en:THRUST), ut, CW_PC_LOW_S) { SET who TO rc["k"]. }
+      LOCAL n IS cwSsmeLow(ascCwDeb, rc["k"], en:IGNITION, asc_thr, en:MAXPOSSIBLETHRUST, en:THRUST, ut, ascCwPc = rc["k"]).
+      IF n > 0 { SET who TO rc["k"]. SET pct TO n. }
     }
   }
   IF who <> "" {
-    IF cwLampCls("MPS") <> "W" { cwSet("MPS", "C", "SSME " + who + " PC LOW"). SET ascCwPc TO TRUE. }
-  } ELSE IF ascCwPc {
-    SET ascCwPc TO FALSE.
+    IF ascCwPc <> who { SET ascCwTx TO "SSME " + who + " THRUST " + pct + " PCT". }   // the row's words are fixed when it lights (no n chatter)
+    IF cwLampCls("MPS") <> "W" { cwSet("MPS", "C", ascCwTx). SET ascCwPc TO who. }
+  } ELSE IF ascCwPc <> "" {
+    SET ascCwPc TO "".
     IF cwLampCls("MPS") = "C" { cwClear("MPS"). }
   }
 }
@@ -426,6 +583,8 @@ SET asc["csd_on"] TO TRUE.
 IF DEFINED ASC_DAP_CS { SET asc["csd_on"] TO ASC_DAP_CS. }
 SET asc["csd_ok"] TO ADDONS:AVAILABLE("KALS").
 IF asc["csd_ok"] { SET asc["csd_ok"] TO ADDONS:KALS:HASSUFFIX("ASCDAP"). }
+GLOBAL ASC_CSD_PASS_DLL IS FALSE.                   // T1381: the DLL has ASCDAPPASS (asc_csd_pass's rate + target in one call)
+IF asc["csd_ok"] { IF ADDONS:KALS:HASSUFFIX("ASCDAPPASS") { SET ASC_CSD_PASS_DLL TO TRUE. } }
 SET asc["am_ok"] TO ADDONS:AVAILABLE("KALS").      // The AG4 manual MECO press + the backup 3 g limiter (the DLL's ASCMECO)
 IF asc["am_ok"] { SET asc["am_ok"] TO ADDONS:KALS:HASSUFFIX("ASCMECO"). }
 // lib_ascent_dap's I-hat: the vessel's live tensor where the addon has ASCIHAT (the polynomials otherwise); the last
@@ -491,6 +650,8 @@ SET asc["eo3_ln"] TO "".       // the pages' 3EO line (asc_3eo_work; "": lib_asc
 SET asc["eo3_t"] TO -1.        // its last update (TIME:SECONDS)
 SET asc["eo3_mg"] TO -100000.  // Its 3EO footprint margin (km; asc_3eo_work, the contingency's pick: CONT / GREEN / BLUE)
 SET asc["eo3_sk"] TO 0.        // its tries without room
+SET asc["eo3_w"] TO LEXICON().  // T1364: the update in progress (asc_3eo_begin's lexicon)
+SET asc["eo3_on"] TO FALSE.    // ... one is in progress
 SET asc["rl2_ln"] TO "".       // the pages' 2EO line in an RTLS (asc_rtls_step; "": lib_ascdisp's own)
 SET asc["rkdn"] TO 0.          // the RTLS's THROTTLE DOWN messages said (asc_rtls_kdn)
 SET asc["drp"] TO asc_drp_new().   // the droop's state (lib_ascent_cnt: FSSR 4.3.4)
@@ -1496,12 +1657,7 @@ FUNCTION asc_rtls_step {
   IF tm < 0 AND g["T_MECO"] >= 0 { asc_event(asc, "RTLS TGO " + ROUND(g["T_MECO"] - met, 2) + " S"). }
 }
 
-// m/s, the speed over the ground toward the RTLS site (< 0: still flying away) at MET met, rr (m) / vv (m/s) inertial
-FUNCTION asc_rtls_vhh {
-  PARAMETER rl, met, rr, vv.
-  LOCAL rt IS asc_rotz(rl["ef"], rl["w"] * met).
-  RETURN VDOT(vv - asc_rtls_wxr(rl, rr), VXCL(rr:NORMALIZED, rt - rr):NORMALIZED).
-}
+// (asc_rtls_vhh, the speed over the ground toward the RTLS site, is lib_ascent_rtls.ks's)
 
 // The FSSR 4.9.2 RTLS colour of what asc_rtls_2eo flies from RTLS mode md at vhh m/s toward the site: YELLOW in the
 // fuel dissipation and the pitcharound (the FSSR's RTLS mode 2: the contingency's mode 2, asc_rtls_m2_go; GREEN once
@@ -1671,11 +1827,18 @@ FUNCTION asc_oms_bal {
   FOR nm IN tk[3] {
     LOCAL dx IS am[nm] - ca[nm] * fa / fc.
     IF dx > 0.5 {
-      LOCAL tr IS TRANSFER(nm, tk[0], tk[1], dx).
-      SET tr:ACTIVE TO TRUE.
-      SET asc["oms_tr"] TO tr.
-      SET asc["oms_tro"] TO TRUE.
-      RETURN.
+      // never the whole source or the whole free room of the ET's tanks (the LF dry: dx = the whole OX): kOS fails such a
+      // TRANSFER ("Source is out of ..." / "Target is full"); it stays 0.1 unit off both (as lib_land LD_MP_EDGE)
+      LOCAL room IS 0.
+      FOR pt IN tk[1] { FOR rs IN pt:RESOURCES { IF rs:NAME = nm { SET room TO room + rs:CAPACITY - rs:AMOUNT. } } }
+      SET dx TO MIN(dx, MIN(am[nm], room) - 0.1).
+      IF dx > 0 {
+        LOCAL tr IS TRANSFER(nm, tk[0], tk[1], dx).
+        SET tr:ACTIVE TO TRUE.
+        SET asc["oms_tr"] TO tr.
+        SET asc["oms_tro"] TO TRUE.
+        RETURN.
+      }
     }
   }
   IF asc["oms_st"] = 3 { SET asc["oms_bal"] TO FALSE. }
@@ -2366,12 +2529,22 @@ FUNCTION asc_am_trk {
 // ASC_ET_MECO_PASSES passes of the last pass's burn (asc["et_b"]: the burnable one pass ago), so the cutoff
 // asc_meco commands one pass later always comes before the dry tank's flame-out. The abort planners keep
 // ASC_ET_RESERVE_FRAC as their guard. sim/ascent/fly.py's 'res' event: the floor (its 0.1 s step burns 0.07 t).
+// T1359: far above the floor it reads the tank only now and then (it cost ~150 instr a tick). The burnable falls at most ASC_ET_FLOW_MAX t/s
+// (the 3 SSMEs at full: 0.70 t/s), so until (b - floor) / ((ASC_ET_MECO_PASSES + 2) x flow) s have passed the answer is FALSE whatever
+// the last pass's burn was (b > floor + PASSES x db with db <= flow x the skipped time): the same result as every tick, no MECO moved.
+// Within 1 s of that bound it reads every tick, as before.
+GLOBAL ASC_ET_FLOW_MAX IS 3.
+GLOBAL asc_et_nx IS 0.
 FUNCTION asc_et_low {
+  IF TIME:SECONDS < asc_et_nx { RETURN FALSE. }
   LOCAL b IS asc_burnable(asc["ssme"]).
   LOCAL db IS 0.
   IF asc:HASKEY("et_b") { SET db TO MAX(0, asc["et_b"] - b). }
   SET asc["et_b"] TO b.
-  RETURN b <= ASC_ET_MECO_FRAC * asc["et_full"] + ASC_ET_MECO_PASSES * db.
+  LOCAL fl IS ASC_ET_MECO_FRAC * asc["et_full"].
+  LOCAL sk IS (b - fl) / ((ASC_ET_MECO_PASSES + 2) * ASC_ET_FLOW_MAX).
+  IF sk > 1 { SET asc_et_nx TO TIME:SECONDS + sk. }
+  RETURN b <= fl + ASC_ET_MECO_PASSES * db.
 }
 FUNCTION asc_stage2 {
   // the passes and the fine count when due (a sample in this tick), the steering every tick, the throttle at K_CMD;
@@ -2437,6 +2610,7 @@ FUNCTION asc_stage2 {
     }
   }
   IF cn:LENGTH > 0 { SET con TO cn["on"]. }
+  IF AOP_ON { aop_k(30). }   // T1359: 30 s2due = stage 2's start to here (ast / oms / due / PEG tasks); 31 s2dir = frame axes .. asc_dir; 32 s2qa = floor + q x alpha limit; 33 s2fil = the rate filter; the rest of stage 2 stays in cell 1 (phase)
   // the thrust direction from PEG (an RTLS's: its command, slewed); the top toward the ground (heads down), turning
   // about the thrust axis at ROLL_RATE from the roll's start to heads up; an RTLS's top = u x n (n at its selection: heads
   // down at the start, turning with the thrust through the vertical to heads up on the flyback)
@@ -2460,12 +2634,14 @@ FUNCTION asc_stage2 {
   LOCAL tbe IS (V(0, 0, 1) * (1 - tbc) + asc["tb"] * tbc):NORMALIZED.
   SET asc["tbe"] TO tbe.
   SET asc_dir TO LOOKDIRUP(fwd, top) * ROTATEFROMTO(V(0, 0, 1), tbe):INVERSE.
+  IF AOP_ON { aop_k(31). }
   // the 2EO TAL's alpha floor (-2 deg below 80 km): a TAL on one SSME before MECO below asc_af_alt (without it PEG
   // pitched a 2EO TAL to -31.7 deg of alpha at 73 km before MECO)
   IF asc["abort"] = "TAL" AND asc["ssme"]:LENGTH = 1 AND asc["t_meco"] < 0 AND NOT con AND NOT rtl
     AND ALTITUDE < asc_af_alt { asc_af_hold(met). }
   // the q x alpha limit (after the floor: lim / q >= 2 deg below 20 kPa, so the two never cross); not the contingency's
   IF con { SET asc["qa_on"] TO FALSE. } ELSE { asc_qa_limit(met, qk). }
+  IF AOP_ON { aop_k(32). }
   // the guidance attitude's own rate for the ascent DAP, fed forward (raw, rad/s; VCRS's sense, the DAP's): asc_dir's
   // turn since the last pass, low-passed over ASC_WFF_TAU s; a pass turning more than ASC_WFF_STEP deg (a step) adds
   // none. PEG's command turns within each pass and steps back at the next (up to ~0.4 deg on an RTLS flyback); the
@@ -2487,6 +2663,7 @@ FUNCTION asc_stage2 {
   SET asc["wff"] TO CHOOSE V(0, 0, 0) IF con ELSE asc["wf"].
   SET asc["eff"] TO V(0, 0, 0).
   SET asc["aff"] TO V(0, 0, 0).
+  IF AOP_ON { aop_k(33). }
   // an RTLS slew's rate and acceleration in its place (raw, rad/s and rad/s2): u0 x u1 taken in the raw frame (VCRS:
   // the DAP's own sense of a turn); the slew itself accelerates and brakes (asc_rtls_slew_at), so the command has no
   // rate step to lag behind and the stack's rate peaks at the slew's. The filter follows these feeds (asc["wf"] set
@@ -2530,6 +2707,7 @@ FUNCTION asc_stage2 {
   asc_rtls_kdn(g["K_CMD"]).          // an RTLS's THROTTLE DOWN messages
   SET asc["kcmd"] TO g["K_CMD"].
   SET asc_thr TO g["K_CMD"] / 100 * ASC_PL_TO_KSP.
+  IF AOP_ON { aop_k(34). }   // 34 s2kdn = the slew / roll feeds + RTLS kdn + throttle; the why chain (asc_et_low ...) stays in cell 1
   IF asc_am_man { SET asc["why"] TO "man". }     // The AG4 press (the pilot's MECO, whatever the PEG says)
   ELSE IF g["T_MECO"] >= 0 AND met >= g["T_MECO"] - 0.01 { SET asc["why"] TO "cut". }
   ELSE IF asc_et_low() { SET asc["why"] TO "res". }     // T1008: the ET's floor, no 1 % reserve
@@ -2632,8 +2810,16 @@ FUNCTION asc_3eo_tal_any {
 }
 
 FUNCTION asc_3eo_eval {                  // LIST(the pick, the ATO's need m/s, the OMS dV on board m/s, the coast's apogee
-  LOCAL sm IS asc_sample(asc["fr"], TIME:SECONDS).   // km, the footprint's best margin km, its ELS); the ATO's need only
-  LOCAL rm IS sm[1]:MAG.                 // from VI ASC_3EO_VI_TAL, the footprint only below it
+  LOCAL w IS asc_3eo_begin().            // km, the footprint's best margin km, its ELS); the ATO's need only
+  UNTIL asc_3eo_step(w) { }              // from VI ASC_3EO_VI_TAL, the footprint only below it
+  RETURN asc_3eo_fin(w).
+}
+
+// T1364: the eval in pieces so no one pass carries all of it (SAIL AOP meter: 12-15k instructions in one call every 2 s = the 600-733 ms ticks).
+// asc_3eo_begin: the state now + the ATO's need (~3k); asc_3eo_step: one footprint site (TRUE: no site left); asc_3eo_fin: the pick. Same values as one call.
+FUNCTION asc_3eo_begin {
+  LOCAL sm IS asc_sample(asc["fr"], TIME:SECONDS).
+  LOCAL rm IS sm[1]:MAG.
   LOCAL vm IS sm[2]:MAG.
   LOCAL nd IS LIST(-1, 0).
   LOCAL dvo IS 0.
@@ -2645,13 +2831,31 @@ FUNCTION asc_3eo_eval {                  // LIST(the pick, the ATO's need m/s, t
     IF mo > 0 AND mo < ms { SET dvo TO ve * LN(ms / (ms - mo)). }
     SET nd TO asc_3eo_need(rm, vm, ARCSIN(MAX(-1, MIN(1, VDOT(sm[1], sm[2]) / (rm * vm)))), ms, ve).
   }
-  LOCAL pt IS LIST(ASC_BGL_NONE, "NONE").
   LOCAL tal IS asc_3eo_tal_any().         // without a TAL site the footprint above ASC_3EO_VI_TAL too
-  IF vm < ASC_3EO_VI_TAL OR NOT tal {   // + the cut's flight-path angle (the 3EO footprint's two sets)
-    SET pt TO bgl_point3(SHIP:GEOPOSITION:LAT, SHIP:GEOPOSITION:LNG, asc_ho_az(SHIP:VELOCITY:SURFACE), vm,
-      ARCSIN(MAX(-1, MIN(1, VDOT(sm[1], sm[2]) / (rm * vm))))).
+  LOCAL w IS LEXICON("vm", vm, "nd", nd, "dvo", dvo, "tal", tal, "fp", vm < ASC_3EO_VI_TAL OR NOT tal, "i", 0,
+    "best", LIST(ASC_BGL_NONE, "NONE"), "la", 0, "lo", 0, "hd", 0, "f", 0).
+  IF w["fp"] {                           // + the cut's flight-path angle (the 3EO footprint's two sets)
+    SET w["la"] TO SHIP:GEOPOSITION:LAT.
+    SET w["lo"] TO SHIP:GEOPOSITION:LNG.
+    SET w["hd"] TO asc_ho_az(SHIP:VELOCITY:SURFACE).
+    SET w["f"] TO bgl_g3f(vm, ARCSIN(MAX(-1, MIN(1, VDOT(sm[1], sm[2]) / (rm * vm))))).
   }
-  RETURN LIST(asc_3eo_pick(asc["abort"], vm, nd[0], dvo, nd[1], pt[0], tal), nd[0], dvo, (nd[1] - ASC_R) / 1000, pt[0], pt[1]).
+  RETURN w.
+}
+
+FUNCTION asc_3eo_step {                  // the next footprint site of w; TRUE once there is none (a launch without the footprint: at once)
+  PARAMETER w.
+  IF NOT w["fp"] OR w["i"] >= ASC_BGL_SITES:LENGTH { RETURN TRUE. }
+  SET w["best"] TO bgl_p3_site(w["la"], w["lo"], w["hd"], w["vm"], w["f"], ASC_BGL_SITES[w["i"]], w["best"]).
+  SET w["i"] TO w["i"] + 1.
+  RETURN w["i"] >= ASC_BGL_SITES:LENGTH.
+}
+
+FUNCTION asc_3eo_fin {
+  PARAMETER w.
+  LOCAL pt IS w["best"].
+  LOCAL nd IS w["nd"].
+  RETURN LIST(asc_3eo_pick(asc["abort"], w["vm"], nd[0], w["dvo"], nd[1], pt[0], w["tal"]), nd[0], w["dvo"], (nd[1] - ASC_R) / 1000, pt[0], pt[1]).
 }
 
 FUNCTION asc_3eo_line {                  // the pick's word on the pages' 3EO line: a contingency flying, its own GREEN /
@@ -2692,12 +2896,19 @@ FUNCTION asc_3eo_tal_dv {                // m/s: the OMS dV a 3EO's TAL to site 
 }
 
 FUNCTION asc_3eo_work {                  // the pages' 3EO line from the state now: in stage 2 before MECO, at most every
-  IF NOT ASC_3EO_ON OR NOT asc["s2_on"] OR asc["t_meco"] >= 0 OR asc["eo3"] { RETURN. }   // ASC_3EO_LN_DT s, with room
-  IF TIME:SECONDS < asc["eo3_t"] + ASC_3EO_LN_DT { RETURN. }
+  IF NOT ASC_3EO_ON OR NOT asc["s2_on"] OR asc["t_meco"] >= 0 OR asc["eo3"] { SET asc["eo3_on"] TO FALSE. RETURN. }   // ASC_3EO_LN_DT s, with room
+  IF NOT asc["eo3_on"] AND TIME:SECONDS < asc["eo3_t"] + ASC_3EO_LN_DT { RETURN. }
   IF OPCODESLEFT < ASC_3EO_ROOM AND asc["eo3_sk"] < ASC_3EO_SKIP { SET asc["eo3_sk"] TO asc["eo3_sk"] + 1. RETURN. }
   SET asc["eo3_sk"] TO 0.
-  SET asc["eo3_t"] TO TIME:SECONDS.
-  LOCAL ev IS asc_3eo_eval().
+  IF NOT asc["eo3_on"] {                 // T1364: one piece a pass: the state + need now, then a footprint site a pass, then the pick
+    SET asc["eo3_t"] TO TIME:SECONDS.
+    SET asc["eo3_w"] TO asc_3eo_begin().
+    SET asc["eo3_on"] TO TRUE.
+    RETURN.
+  }
+  IF NOT asc_3eo_step(asc["eo3_w"]) { RETURN. }
+  LOCAL ev IS asc_3eo_fin(asc["eo3_w"]).
+  SET asc["eo3_on"] TO FALSE.
   SET asc["eo3_ln"] TO asc_3eo_line(ev[0]).
   // The 3EO footprint's margin (km) when the pick is the contingency: "CONT" (one flies already) or its
   // GREEN / BLUE (asc_3eo_pick on any other ascent; S2c fed only "CONT", so GREEN3_OPEN never fired)
@@ -2717,7 +2928,7 @@ FUNCTION asc_3eo_work {                  // the pages' 3EO line from the state n
 // asc_cs_say, 3 the DAP target + #dap / #rpy lines, 4 CSS, 5 the HUD, 6 the C# DAP feed + relock, 7 asc_view_dir +
 // asc_req, 8 the SRB / core weighing, 9 asc_padc_work, 10 asc_abr_tick, 11 asc_etl_apply, 12 asc_ard_apply, 13
 // asc_ban_b, 14 adTick, 15 asc_ard_work, 16 asc_bgl_work, 17 asc_etl_work, 18 asc_3eo_work, 19 asc_con, 20 asc_oms_full,
-// 21 the phase's work on a PEG pass (asc["busy"]); 0 (S0b) = CONFIG:IPU - OPCODESLEFT at the pass's start, a fresh tick after
+// 21 the phase's work on a PEG pass (asc["busy"]); INSIDE adTick (T1352, lib_ascdisp): 22 adState, 23 the TRAJ / ENG draw (adTraj1/2/R2, adEng) less 24-27, 24 adCommon, 25 adSweep, 26 adTicks' marks (list, freeze, sort), 27 adTicks' draw loop, 28 adCsDraw (the C# page's kOS side, the normal path; 22-27 count only with AD_CS FALSE); block 14 keeps only what is outside them; 0 (S0b) = CONFIG:IPU - OPCODESLEFT at the pass's start, a fresh tick after
 // WAIT 0 = the tick's triggers (WHEN TRUE: lib_ascent_css, lib_ascent_dap, lib_cwui; LOCK STEERING) + the loop head.
 // The first window is not logged (its start is not a checkpoint).
 // THE DISPLAYS' UPDATE INTERVALS: each update's real time (the HUD when hdNextUpd moves, a page window when adCyc moves,
@@ -2725,11 +2936,18 @@ FUNCTION asc_3eo_work {                  // the pages' 3EO line from the state n
 // mean ms:min ms:max ms:late (a gap over 1.5 x nominal). The few opcodes of these reads land in blocks 5 / 14.
 IF NOT (DEFINED AOP_ON) { GLOBAL AOP_ON IS FALSE. }
 IF NOT (DEFINED AOP_DT) { GLOBAL AOP_DT IS 2. }
+IF NOT (DEFINED AOP_XS) { GLOBAL AOP_XS IS LIST(0, 0, 0, 0, 0, 0). }   // T1383: extra triggers (ascent_log's): 0 lg whole, 1 lgCsTick, 2 lgTick
+IF NOT (DEFINED AOP_XN) { GLOBAL AOP_XN IS LIST(0, 0, 0, 0, 0, 0). }
+IF NOT (DEFINED AOP_XP) { GLOBAL AOP_XP IS LIST(0, 0, 0, 0, 0, 0). }
+GLOBAL AOP_LP IS 0.                      // T1369 probe 3: opcodes used before the LAST trigger started (sum), its calls, and at the loop head (sum)
+GLOBAL AOP_LN IS 0.
+GLOBAL AOP_HP IS 0.
 GLOBAL AOP_S IS aop_z().                 // opcodes per block in this window
 GLOBAL AOP_N IS aop_z().                 // calls per block
 GLOBAL AOP_M IS aop_z().                 // the largest single call per block
 GLOBAL AOP_O IS 0.                       // OPCODESLEFT at the last checkpoint
 GLOBAL AOP_T IS 0.                       // TIME:SECONDS at the last checkpoint
+GLOBAL AOP_H IS FALSE.                   // the #opch header is written
 GLOBAL AOP_L IS 0.                       // the window's start (0: none yet)
 GLOBAL AOP_I IS LIST(aop_i0(-1), aop_i0(-1), aop_i0(-1)).   // hud, top, bot: last, n, sum, min, max, late, nominal
 GLOBAL AOP_HN IS 0.                      // hdNextUpd before the HUD's pass
@@ -2761,7 +2979,7 @@ FUNCTION aop_iv {                        // display d updated at real time t (no
 
 FUNCTION aop_z {
   LOCAL l IS LIST().
-  FROM { LOCAL k IS 0. } UNTIL k > 21 STEP { SET k TO k + 1. } DO { l:ADD(0). }
+  FROM { LOCAL k IS 0. } UNTIL k > 34 STEP { SET k TO k + 1. } DO { l:ADD(0). }
   RETURN l.
 }
 
@@ -2778,9 +2996,18 @@ FUNCTION aop_k {
 FUNCTION aop_log {                       // at the pass's end: the window's line every AOP_DT s, then a new window
   IF TIME:SECONDS < AOP_L + AOP_DT { RETURN. }
   IF asc["log"] <> "" {
+    IF NOT AOP_H {                       // the header once, at the first call with a log (T1352 1b: it was only written when AOP_L was 0, i.e. never if the log was not open yet)
+      SET AOP_H TO TRUE.
+      LOG "#opch,met,ipu,ticks,trig,phase,cssay,dap,css,hud,csd,view,meas,padc,abr,etla,arda,ban,adtick,ardw,bglw,etlw,3eow,con,oms,peg,adstate,adtraj,adcommon,adsweep,admarks,addraw,adcsdraw,prework,s2due,s2dir,s2qa,s2fil,s2kdn" TO asc["log"].
+    }
     IF AOP_L > 0 {
       LOCAL s IS "#opc," + ROUND(asc_met(), 2) + "," + CONFIG:IPU + "," + ROUND((TIME:SECONDS - AOP_L) / 0.02).
-      FROM { LOCAL k IS 0. } UNTIL k > 21 STEP { SET k TO k + 1. } DO { SET s TO s + "," + AOP_S[k] + ":" + AOP_N[k] + ":" + AOP_M[k]. }
+      FROM { LOCAL k IS 0. } UNTIL k > 34 STEP { SET k TO k + 1. } DO { SET s TO s + "," + AOP_S[k] + ":" + AOP_N[k] + ":" + AOP_M[k]. }
+      LOG s TO asc["log"].
+      SET s TO "#opt," + ROUND(asc_met(), 2) + "," + ROUND((TIME:SECONDS - AOP_L) / 0.02).   // T1369: the triggers inside cell 0 (trig), sum:calls: dap css cwuiTick cwTick gpc sail
+      FROM { LOCAL k IS 0. } UNTIL k > 5 STEP { SET k TO k + 1. } DO { SET s TO s + "," + AOP_TS[k] + ":" + AOP_TN[k] + ":" + AOP_TP[k]. }
+      SET s TO s + ",last," + AOP_LP + ":" + AOP_LN + ",head," + AOP_HP.
+      FROM { LOCAL k IS 0. } UNTIL k > 2 STEP { SET k TO k + 1. } DO { SET s TO s + "," + (CHOOSE "lg" IF k = 0 ELSE (CHOOSE "lgcs" IF k = 1 ELSE "lgtick")) + "," + AOP_XS[k] + ":" + AOP_XN[k] + ":" + AOP_XP[k]. }   // T1383: ascent_log's trigger and its two ticks
       LOG s TO asc["log"].
       SET s TO "#opi," + ROUND(asc_met(), 2).
       FOR ivr IN AOP_I {
@@ -2788,13 +3015,14 @@ FUNCTION aop_log {                       // at the pass's end: the window's line
           + (CHOOSE ROUND(ivr[3] * 1000, 1) IF ivr[1] > 0 ELSE 0) + ":" + ROUND(ivr[4] * 1000, 1) + ":" + ivr[5].
       }
       LOG s TO asc["log"].
-    } ELSE {
-      LOG "#opch,met,ipu,ticks,trig,phase,cssay,dap,css,hud,csd,view,meas,padc,abr,etla,arda,ban,adtick,ardw,bglw,etlw,3eow,con,oms,peg" TO asc["log"].
     }
   }
   SET AOP_S TO aop_z().
   SET AOP_N TO aop_z().
   SET AOP_M TO aop_z().
+  FROM { LOCAL k IS 0. } UNTIL k > 5 STEP { SET k TO k + 1. } DO { SET AOP_TS[k] TO 0. SET AOP_TN[k] TO 0. SET AOP_TP[k] TO 0. }
+  SET AOP_LP TO 0. SET AOP_LN TO 0. SET AOP_HP TO 0.
+  FROM { LOCAL k IS 0. } UNTIL k > 2 STEP { SET k TO k + 1. } DO { SET AOP_XS[k] TO 0. SET AOP_XN[k] TO 0. SET AOP_XP[k] TO 0. }
   FROM { LOCAL d IS 0. } UNTIL d > 2 STEP { SET d TO d + 1. } DO { SET AOP_I[d] TO aop_i0(AOP_I[d][0]). }
   SET AOP_L TO TIME:SECONDS.
 }
@@ -2923,6 +3151,9 @@ FUNCTION asc_etsep {
     IF asc["sep_rt"] > 0 { SET SHIP:CONTROL:STARBOARD TO 1. }
   }
   asc_event(asc, "ET SEP").
+  // T1344 (K483): SW 01 AUTO DAP LOST belongs to the ASCENT software: it ends here with the ascent program; the orbit / entry software start with a healthy AUTO DAP
+  IF DEFINED FLFX_SWPROG { IF flfxSwLost("SW 01", "ASCENT") { flRemove(flActiveIdx("SW 01", "ASCENT"), "ENDED AT ET SEP"). flfxSwPub(). } }
+  IF ASC_PMH_FLY { asc_event(asc, "ORBITER DAP: ET SEP, THE ORBITER FLIES ALONE"). }   // T1303
   fuiSimPt("ET_SEP", 0).                 // SimSup's decision point (the DLL adds its +20 s); nothing while SIMSUP is not latched
   IF asc["log"] <> "" { LOG "#etsep," + asc["t_sep"] + "," + asc["sep_up"] + "," + asc["sep_rt"] + "," + asc["sep_rcs0"] TO asc["log"]. }
   RETURN "ETCLR".
@@ -4071,15 +4302,30 @@ FUNCTION asc_ard_rs {
 
 // each pass with the pages: the search's marks into the pages' (after asc_abr_tick's tables); the droop's bound kept
 // on the 2EO marks (none before the VI from which a 2EO holds the droop's floor, 67 km)
+// THE APPLY CACHE (T1321): the pass is a function of the levels' marks and latches (ardRev: lib_ascent_ard.ks, bumped wherever one
+// changes or the list is replaced), the tables' second (asc["abr"]["t"]: asc_abr_tick rewrites every key of b once a second, and a["k"] /
+// a["d"] move only there), whether the pad's marks are shifted, the droop's floor, whether a TAL site is banned (asc_ban_b), and the VI
+// reaching the first unlatched level's mark (the latch). Nothing changed = the same writes again = skipped. ardcNl: that first mark.
+GLOBAL ardcRev IS -1.
+GLOBAL ardcT IS -1.
+GLOBAL ardcPad IS FALSE.
+GLOBAL ardcBan IS FALSE.
+GLOBAL ardcVb IS -1.
+GLOBAL ardcNl IS 0.
 FUNCTION asc_ard_apply {
   IF NOT ASC_ARD_ON { RETURN. }
+  LOCAL vi IS SHIP:VELOCITY:ORBIT:MAG.
+  LOCAL pad IS asc["ardp"] = 3 AND asc["ard"]["nref"] = asc["ardp_nr"] AND NOT asc["s1l_la"].   // a stage-1 refresh's: none
+  LOCAL ban IS ASC_TAL_SITES:LENGTH > 0.
+  IF ardRev = ardcRev AND asc["abr"]["t"] = ardcT AND pad = ardcPad AND ban = ardcBan
+    AND asc["drp"]["vi_b"] = ardcVb AND vi < ardcNl { RETURN. }
   LOCAL b IS asc["abr"]["b"].
-  ard_apply_b(asc["ard"], b, asc_met(), SHIP:VELOCITY:ORBIT:MAG).   // the latch by VI
+  ard_apply_b(asc["ard"], b, asc_met(), vi).   // the latch by VI
   // the pad's marks, shifted as the tables, only on a level still holding the pad's VI (asc["ardp_vb"], each
   // level's as the pad left it): the first refresh in flight re-solves its levels one by one from the vehicle's own
   // state, and shifting those again would sink PRESS under ATO (~775 / ~785 m/s from 1022 / 886) and freeze them
   // there at the SSME out
-  IF asc["ardp"] = 3 AND asc["ard"]["nref"] = asc["ardp_nr"] AND NOT asc["s1l_la"] {   // a stage-1 refresh's: none
+  IF pad {
     IF asc["phase"] = "PAD" OR NOT asc:HASKEY("ardp_vb") {
       LOCAL pv0 IS LEXICON().
       FOR x IN asc["ard"]["lv"] { SET pv0[x["key"]] TO x["vb"]. }
@@ -4099,6 +4345,15 @@ FUNCTION asc_ard_apply {
   }
   LOCAL vb IS asc["drp"]["vi_b"].
   IF vb > 0 { FOR k IN LIST("TAL_2EO", "ATO_2EO", "PRESS_2EO") { IF b:HASKEY(k) { SET b[k] TO MAX(b[k], vb). } } }
+  LOCAL nl IS 1E30.                       // the first unlatched level's mark: the VI at which the latch next acts
+  FOR x IN asc["ard"]["lv"] { IF NOT x["lat"] AND x["vb"] >= 0 AND x["vb"] < nl { SET nl TO x["vb"]. } }
+  IF NOT ASC_ARD_LATCH_VI { SET nl TO -1E30. }   // the MET latch: no skip (vi < nl never holds)
+  SET ardcNl TO nl.
+  SET ardcRev TO ardRev.
+  SET ardcT TO asc["abr"]["t"].
+  SET ardcPad TO pad.
+  SET ardcBan TO ban.
+  SET ardcVb TO asc["drp"]["vi_b"].
 }
 
 // each pass with the pages (not a PEG pass's): the search's units, the first always, then while the tick has
@@ -4288,6 +4543,7 @@ FUNCTION asc_ard_pad_end {
     SET asc["ardp"] TO 4.
     SET S["ph"] TO 3.
     SET S["lv"] TO LIST().
+    SET ardRev TO ardRev + 1.
     IF why <> "NOT DONE" { asc_event(asc, "PAD ABORT SEARCH FAILED"). }
   }
   asc["ardp_log"]:ADD("#ardp," + ts + "," + S["u"] + "," + S["nref"] + "," + S["pts"]:LENGTH + "," + why
@@ -4397,6 +4653,7 @@ FUNCTION asc_padc_load {
   LOCAL e IS C[asc["padc_key"]].
   SET asc["etl"] TO padc_dec(e["etl"]).
   SET asc["ard"] TO padc_dec(e["ard"]).
+  SET ardRev TO ardRev + 1.
   SET asc["bgl"] TO padc_dec(e["bgl"]).
   IF asc["ard"]["pj"]:HASKEY("pts") { SET asc["ard"]["pts"] TO asc["ard"]["pj"]["pts"]. }   // one list, as the search left it
   IF asc["bgl"]["t_ref"] = asc["ard"]["t_ref"] { SET asc["bgl"]["pts"] TO asc["ard"]["pts"]. }
@@ -4909,6 +5166,7 @@ FUNCTION asc_s1l_apply {
     RETURN.
   }
   SET asc["ard"] TO ard_srch_new().         // a new search, as the pad's (asc_pad_cs_apply)
+  SET ardRev TO ardRev + 1.
   LOCAL S IS asc["ard"].
   LOCAL sp IS rsl["sp"].
   LOCAL ru IS sp[1]:NORMALIZED.
@@ -5336,7 +5594,7 @@ FUNCTION asc_crewAuto {                       // The crew re-selects AUTO after 
   // past MECO the CSS pass no longer follows the wish (the phase is DONE): the state the hand-off carries is set here, as ascCssMode's transition does
   IF ascCss["cp"] { SET ascCss["cp"] TO FALSE. SET ascCss["hpOn"] TO FALSE. asc_note(asc, "CSS PITCH AUTO"). }
   IF ascCss["cr"] { SET ascCss["cr"] TO FALSE. SET ascCss["hrOn"] TO FALSE. SET ascCss["hyOn"] TO FALSE. asc_note(asc, "CSS ROLL/YAW AUTO"). }
-  asc_event(asc, "AUTO DAP LOST: RESTART SW DONE, THE CREW RE-SELECTS AUTO").
+  asc_event(asc, "RESTART SW DONE: AUTO").
 }
 
 FUNCTION asc_csd_want {
@@ -5395,17 +5653,21 @@ FUNCTION asc_csd_pass {
     asc_note(asc, "C# DAP STAGE 2" + (CHOOSE "" IF res = "" ELSE ": " + res)).
   }
   LOCAL t IS TIME:SECONDS.
-  LOCAL dt IS t - asc["csd_t"].
-  IF dt > 0.001 {
-    LOCAL o IS asc["csd_dir"].
-    LOCAL wf IS (VCRS(o:STARVECTOR, asc_dir:STARVECTOR) + VCRS(o:FOREVECTOR, asc_dir:FOREVECTOR)
-      + VCRS(o:TOPVECTOR, asc_dir:TOPVECTOR)) * (0.5 / dt).
-    IF wf:MAG > asc_csd_wmax * CONSTANT:DEGTORAD { SET wf TO V(0, 0, 0). }
-    SET asc["csd_wff"] TO wf.
-    SET asc["csd_dir"] TO asc_dir.
-    SET asc["csd_t"] TO t.
+  LOCAL pdone IS FALSE.
+  IF ASC_CSD_PASS_DLL { SET pdone TO ADDONS:KALS:ASCDAPPASS(asc, LIST(asc_dir, t, asc_csd_wmax)) = 0. }   // T1381: the rate + the target in C#; 1 = it threw before any write, the body below runs
+  IF NOT pdone {
+    LOCAL dt IS t - asc["csd_t"].
+    IF dt > 0.001 {
+      LOCAL o IS asc["csd_dir"].
+      LOCAL wf IS (VCRS(o:STARVECTOR, asc_dir:STARVECTOR) + VCRS(o:FOREVECTOR, asc_dir:FOREVECTOR)
+        + VCRS(o:TOPVECTOR, asc_dir:TOPVECTOR)) * (0.5 / dt).
+      IF wf:MAG > asc_csd_wmax * CONSTANT:DEGTORAD { SET wf TO V(0, 0, 0). }
+      SET asc["csd_wff"] TO wf.
+      SET asc["csd_dir"] TO asc_dir.
+      SET asc["csd_t"] TO t.
+    }
+    ADDONS:KALS:ASCDAPTGT(asc_dir, LIST(asc["csd_wff"], V(0, 0, 0), V(0, 0, 0))).
   }
-  ADDONS:KALS:ASCDAPTGT(asc_dir, LIST(asc["csd_wff"], V(0, 0, 0), V(0, 0, 0))).
   IF asc["log"] <> "" AND t >= asc["dap_log"] {
     SET asc["dap_log"] TO t + 1.
     LOCAL s IS ADDONS:KALS:ASCDAPSTATE.
@@ -5633,11 +5895,11 @@ FUNCTION asc_simPts {
     IF lp["npass"] > 2 AND lp["TGO"] > 0 AND lp["TGO"] <= ASC_SIM_LATE_TGO { fuiSimPt("S2_LATE", TIME:SECONDS). }
   }
 }
-// The buttons' requests (one per tick), the FAILURES window's keys, rows (ASC_EO's among them) and RAND (fuiTick) and
+// The buttons' requests (one per tick), the FAILURES window's keys, rows (ASC_EO's among them) and RAND (fuiPass) and
 // the abort (ASC_AB); with the pages first: the lists, the automatic (asc_ui)
 FUNCTION asc_req {
   IF asc["pg"] { asc_ui(). }
-  fuiTick(asc_fmet(), FL_NOTIG, asc["t_lo"] >= 0 AND asc["t_meco"] < 0).   // the FAILURES window's keys, its MET rows (and ASC_EO's), RAND from liftoff to MECO
+  fuiPass(asc_fmet(), FL_NOTIG, asc["t_lo"] >= 0 AND asc["t_meco"] < 0).   // the MET rows (and ASC_EO's) and RAND from liftoff to MECO every pass; the FAILURES window's keys and redraw on the FUI_DT grid (T1320)
   asc_simPts().                          // SimSup's decision points (once each, only while latched)
   FOR ab IN asc_ab_due {
     IF NOT ab[2] AND asc["t_lo"] >= 0 AND ab[1] >= 0 AND asc_met() >= ab[1] {
@@ -5661,7 +5923,7 @@ FUNCTION asc_req {
 // failure window, the 1EO automatic. Another kOS Shuttle script's behaviour, rebuilt (not copied) on this vehicle's
 // own marks.
 
-// with the pages, each tick (the FAILURES window's schedule and RAND are asc_req's fuiTick); twice a second on a tick without a PEG pass: the
+// with the pages, each tick (the FAILURES window's schedule and RAND are asc_req's fuiPass); twice a second on a tick without a PEG pass: the
 // TAL site list, the 1EO automatic, the Mode list (lib_ascdisp's adSetSites / adSetModes). The marks are for a failure
 // at a VI: once an SSME is out the lists take the first failure's VI (vi_eo1); RTLS and a site's reach the VI now
 FUNCTION asc_ui {
@@ -6437,7 +6699,7 @@ FUNCTION ascHudCsOff {
 }
 
 // ASCHUD's list (AscHud.cs): the facing, the guidance's attitude, the ups, north, the velocities, the altitude, the mass,
-// G0, the VHH site's position (asc_rtls_vhh's cached geoposition; 0 without the VHH tape: stage 1, no RTLS or no RTLS
+// G0, the VHH site's position (the site's cached geoposition, read live from the game; 0 without the VHH tape: stage 1, no RTLS or no RTLS
 // state) and asc_hud_pl's engines
 FUNCTION ascHudIn {
   PARAMETER asc.
@@ -6488,7 +6750,7 @@ FUNCTION ascHudRecK {
   SET hdgRec["phase"] TO CHOOSE "SPLIT-S" IF ab = "SPLITS" ELSE (CHOOSE ab IF ab <> "" ELSE
     (CHOOSE "" IF ph = "PAD" ELSE (CHOOSE "STG 1" IF s1 ELSE "STG 2"))).
   // the speed tape: KEAS in stage 1 and a contingency (CONT, SPLITS: q matters for the sep), VHH in an RTLS
-  // (asc_rtls_vhh, the events' VHH), else VI
+  // (the tape: -VHH, + away from the site, read from the game; the console / events' VHH is asc_rtls_vhh, + toward), else VI
   LOCAL m IS 1.
   IF s1 OR ab = "CONT" OR ab = "SPLITS" { SET m TO 0. }
   ELSE IF ab = "RTLS" AND asc["rl"]:LENGTH > 0 { SET m TO 2. }
@@ -6496,7 +6758,7 @@ FUNCTION ascHudRecK {
     SET hdSpdMode TO m.
     SET hdTapeKK TO -99999.
   }
-  IF m = 2 {                            // asc_rtls_vhh's VHH in KSP's frame (the site's cached geoposition), + downrange
+  IF m = 2 {                            // -VHH (+ away from the site, as RTLS TRAJ 2's VH) in KSP's frame, read from the game (the site's cached geoposition)
     IF NOT asc:HASKEY("vhh_geo") { SET asc["vhh_geo"] TO LATLNG(ASC_RTLS_SITE["lat"], ASC_RTLS_SITE["lng"]). }
     SET hdSpdV TO -VDOT(SHIP:VELOCITY:SURFACE, VXCL(SHIP:UP:VECTOR, asc["vhh_geo"]:POSITION):NORMALIZED).
   } ELSE {
@@ -6586,13 +6848,16 @@ IF asc_go {
   LOCK STEERING TO asc_dir.
   LOCK THROTTLE TO asc_thr.
   asc_am_set(3).                               // idle (a press before the SRB sep only gets a message)
+  IF AOP_ON { WHEN TRUE THEN { SET AOP_LP TO AOP_LP + CONFIG:IPU - OPCODESLEFT. SET AOP_LN TO AOP_LN + 1. RETURN TRUE. } }   // T1369 probe 3: the last-created trigger
   UNTIL asc["phase"] = "DONE" {
+    IF AOP_ON { SET AOP_HP TO AOP_HP + CONFIG:IPU - OPCODESLEFT. }   // the loop head's first statement
     LOCAL ph IS asc["phase"].
     IF AOP_ON { SET AOP_O TO CONFIG:IPU. SET AOP_T TO TIME:SECONDS. aop_k(0). }   // The pass's first checkpoint (0 = the tick's triggers)
     // an SSME found out from outside (lib_ascent_eo) fails like our own, before the phase's work reads the engines
     FOR eo IN asc_eo_watch(asc, asc_thr) { asc_fail(eo[0], eo[1]). }
     asc_am_poll().                         // An AG4 press
     asc_am_trk().                          // An AG4 press after MECO
+    IF AOP_ON { aop_k(29). }               // T1352 step 2: the pre-phase reads (eo_watch, am_poll, am_trk) alone; cell 1 = the phase function
     IF ph = "PAD" { SET asc["phase"] TO asc_pad(). }
     ELSE IF ph = "STAGE1" { SET asc["phase"] TO asc_stage1(). }
     ELSE IF ph = "SRBSEP" { SET asc["phase"] TO asc_srbsep(). }
@@ -6647,19 +6912,37 @@ IF asc_go {
     // CSS, liftoff to MECO: the guidance's target and the crew's toggles each pass; while CSS flies kOS's
     // steering (Law A) the relock waits for its return
     IF asc["pg"] {
-      ascCssTgt(asc_dir).
       LOCAL cwp IS adCssReqP.
       LOCAL cwr IS adCssReqR.
-      LOCAL cs IS ascCssMode(asc, cwp, cwr).
-      adCssSet(cs[0], cwp AND NOT cs[1], cwr AND NOT cs[2]).
+      LOCAL csw IS asc_sw1().
+      LOCAL cin IS 2.                        // T1382: 0 = nothing changed, 1 = run the arbiter, 2 = kOS does the target's rate and the key test below
+      IF ASC_CSS_IN_DLL { SET cin TO ADDONS:KALS:ASCCSSIN(ascCss, LIST(asc_dir, TIME:SECONDS, ASC_CSS_FF_TAU, asc["phase"], cwp, cwr, csw, asc["s1c"]:LENGTH, ASC_CSS_ALLOW, adCssEn)). }
+      IF cin = 2 {
+        ascCssTgt(asc_dir).
+        IF ascCss["on"] OR asc["phase"] <> ascCssKph OR cwp <> ascCssKwp OR cwr <> ascCssKwr OR csw <> ascCssKsw   // T1322: the arbiter only
+          OR asc["s1c"]:LENGTH <> ascCssKsn OR ASC_CSS_ALLOW <> ascCssKal OR adCssEn <> ascCssKen { SET cin TO 1. }   // when an input changed
+        ELSE { SET cin TO 0. }
+      }
+      IF cin = 1 {
+        LOCAL cOn IS ascCss["on"].
+        LOCAL cCp IS ascCss["cp"].
+        LOCAL cCr IS ascCss["cr"].
+        LOCAL cs IS ascCssMode(asc, cwp, cwr).
+        LOCAL cfP IS cwp AND NOT cs[1].
+        LOCAL cfR IS cwr AND NOT cs[2].
+        adCssSet(cs[0], cfP, cfR).
+        ascCssKeep(asc, cwp, cwr, csw, cs[0], cfP OR cfR, cOn, cCp, cCr).
+      }
       // SW 01 AUTO DAP LOST (ASCENT): the loss presses both CSS toggles and they STAY pressed after RESTART SW heals it:
       // the crew re-selects AUTO (the arbiter forced the axes CSS but the crew's wish stayed AUTO, so the heal returned both axes
       // to AUTO and the C# DAP re-armed by itself 20 s later)
       IF asc_sw1() AND adCssEn AND (NOT adCssReqP OR NOT adCssReqR) {
         IF adCssBtnP:ISTYPE("Scalar") { SET adCssReqP TO TRUE. SET adCssReqR TO TRUE. }
         ELSE { SET adCssBtnP:PRESSED TO TRUE. SET adCssBtnR:PRESSED TO TRUE. }
-        asc_event(asc, "AUTO DAP LOST: CSS HELD, THE CREW RE-SELECTS AUTO").
+        asc_event(asc, (CHOOSE "AUTO REFUSED" IF ascSw1Said ELSE "AUTO DAP LOST")).   // T1337: a crew AUTO press after the loss is refused out loud
+        SET ascSw1Said TO TRUE.
       }
+      IF NOT asc_sw1() { SET ascSw1Said TO FALSE. }
       IF AOP_ON { aop_k(4). IF asc["hud"] { SET AOP_HN TO hdNextUpd. SET AOP_HT TO hdReal(). } }
       IF asc["hud"] { ascHudPass(asc). }   // the ascent's HUD
       IF AOP_ON { aop_k(5). IF asc["hud"] { IF hdNextUpd <> AOP_HN { aop_iv(0, AOP_HT, 1 / HD_MAX_HZ). } } }
@@ -6693,6 +6976,7 @@ IF asc_go {
       IF NOT asc["csd"] { LOCK STEERING TO asc_dir. }
       SET asc["relock"] TO FALSE.
     }
+    asc_pmh_pass().                        // T1162: from MECO the attitude through the FBW handler (the steering under it)
     IF AOP_ON { aop_k(6). }
     SET asc["dir"] TO asc_view_dir().      // the steering target, for the pages' R/P/Y errors (from MECO the hand-off's)
     asc_req().
@@ -6747,7 +7031,7 @@ IF asc_go {
   GLOBAL ASC_O2_HOLD_T IS 0.
   LOCAL o2ck IS ASC_OPS2_COOKED AND NOT ho_go AND asc_go AND asc["t_sep"] > 0 AND asc["t_meco"] >= 0 AND EXISTS("0:/ops2q.ks")
     AND ((asc["abort"] = "" AND (asc["pg"] OR ASC_OPS2_AUTO)) OR (asc["abort"] = "ATO" AND asc["o2ho"] AND (asc["pg"] OR ASC_OPS2_AUTO))).
-  IF ho_go { LOCK STEERING TO asc_ho_dir(). }
+  IF ho_go { LOCK STEERING TO asc_ho_dir(). asc_pmh_end(asc_ho_dir@, { RETURN TRUE. }, TRUE). }   // T1162: to asc_o6_path
   ELSE IF o2ck {
     SET ASC_O2_DIR TO SHIP:FACING.
     SET ASC_O2_HOLD TO TRUE.
@@ -6755,7 +7039,8 @@ IF asc_go {
     RCS ON.
     LOCK STEERING TO ASC_O2_DIR.
     IF asc["log"] <> "" { LOG "#ho," + asc_met() + ",COOKED HOLD to ops2q" TO asc["log"]. }
-  } ELSE { UNLOCK STEERING. }
+    asc_pmh_end({ RETURN ASC_O2_DIR. }, { RETURN ASC_O2_HOLD. }, FALSE, asc_o2_path()).   // T1162: through the FBW handler until ops2q's DAP ON (T1307: on the orbit DAP's law, which ops2q's DAP continues)
+  } ELSE { UNLOCK STEERING. asc_pmh_off("END"). }
   asc_eo_steer_off().
   IF ho_go { RCS ON. }                 // the hand-off's RCS (asc_eo_steer_off: the RCS of before a 2EO)
   asc_event(asc, "OPS1 COMPLETE").
@@ -6786,6 +7071,10 @@ IF ASC_PG_KEEP AND asc_go {
     }
   }
 }
+
+// the FAILURES window stays up through a hand-off that keeps the pages (lib_ascdisp adAdopt / lib_failui fuiHandOn: OPS 6 takes it on
+// as it is); where the pages close it goes with them, hidden now (adEnd leaves it up)
+IF asc["pg"] AND NOT ASC_PG_KEEP_UP { fuiHide(). }
 
 // the log ops1q started ends with this program (its trigger flushes and stops), then the pages closed and
 // CLEARGUIS() (before a TAL's, an RTLS's or a contingency's OPS 6 below)
@@ -6828,6 +7117,7 @@ IF NOT asc_o2_go AND asc_go AND asc["abort"] = "" AND asc["t_meco"] >= 0 AND asc
 IF DEFINED ASC_O2_HOLD {                  // (declared only when the end block above ran)
   IF ASC_O2_HOLD AND NOT asc_o2_go {       // no OPS 2 press (the wait ended, or ops2q is not coming): the controls back to the crew
     UNLOCK STEERING.
+    asc_pmh_off("NO OPS 2").              // T1162
     SET RCS TO asc["sep_rcs0"].
     SET ASC_O2_HOLD TO FALSE.
     PRINT "COOKED HOLD released: no OPS 2".

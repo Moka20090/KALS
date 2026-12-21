@@ -38,6 +38,10 @@
 // where kOS keeps the first definition).
 @LAZYGLOBAL OFF.
 
+IF NOT (DEFINED AOP_ON) { GLOBAL AOP_ON IS FALSE. }   // T1369: the trigger meter (AOP_ON only; ops1q aop_log writes #opt)
+IF NOT (DEFINED AOP_TS) { GLOBAL AOP_TS IS LIST(0, 0, 0, 0, 0, 0). }   // opcodes per trigger: 0 dap 1 css 2 cwuiTick 3 cwTick 4 gpc 5 sail
+IF NOT (DEFINED AOP_TP) { GLOBAL AOP_TP IS LIST(0, 0, 0, 0, 0, 0). }   // T1369: opcodes used in the tick before each trigger started
+IF NOT (DEFINED AOP_TN) { GLOBAL AOP_TN IS LIST(0, 0, 0, 0, 0, 0). }   // calls
 GLOBAL ASC_CSS_ALLOW IS TRUE.        // FALSE: no CSS in the ascent (the buttons grey)
 GLOBAL ASC_CSS_RHC IS 19.5.          // deg: the RHC at a full input (lib_dap RHC_FULL)
 GLOBAL ASC_CSS_DB IS 1.2.            // deg: the detent (lib_dap's 1.15 pitch / 1.25 roll)
@@ -62,6 +66,14 @@ GLOBAL ASC_CSS_T IS 0.5.             // s: Law A's rate loops' time constant
 GLOBAL ASC_CSS_LO_T IS 2.          // s: a Law A start this early in the flight starts untrimmed
 GLOBAL ASC_CSS_TI IS 1.5.            // s: their integral time (GRD_TI)
 GLOBAL ASC_CSS_IMAX IS 0.8.          // the integral's limit (the trim: the SRBs' and the SSMEs' offsets)
+// T1303: THE ORBITER DAP'S RATE LOOP in the post-MECO hold (ops1q asc_pmh_arm / asc_ho_hold: HOHOLD's T and IMAX items;
+// Law A above keeps ASC_CSS_T / ASC_CSS_IMAX for the ascent): from MECO the orbiter's own DAP loop (lib_grdap's, the one
+// ops6q starts at its boot) flies the hold: time constant GRD_T_P / _R / _Y, integral limit GRD_I_MAX; the integral time,
+// the authority floor and the warp cap were already its values (ASC_CSS_TI = GRD_TI, _AMIN = GRD_A_MIN, _WARP_KT =
+// GRD_WARP_KT). sync_check.py compares each copy with lib_grdap's. The outer loop (KA, WAUTO / WROLL) stays the stack's:
+// the entry law's alpha gain 1 and 7 deg/s cap overshoot a step of more than ~4 deg on the RCS's 1.4-2.6 deg/s2.
+GLOBAL ASC_ORB_T IS 0.3.             // s: the rate loops' time constant (GRD_T_P = GRD_T_R = GRD_T_Y)
+GLOBAL ASC_ORB_IMAX IS 0.5.          // the integral's limit (GRD_I_MAX)
 GLOBAL ASC_CSS_AMIN IS 0.5.          // deg/s2: the authority's floor
 GLOBAL ASC_CSS_AUTH_K IS 1.0.        // FBWAUTH's share taken
 GLOBAL ASC_CSS_AUTH_KS IS 0.5.       // FBWAUTH's share a stick axis's model takes (flown: 0.4-0.8 of it reached)
@@ -75,6 +87,40 @@ GLOBAL ASC_CSS_AUTH_N IS 5.          // ticks between the authority's reads
 GLOBAL ASC_CSS_KIB IS 2.5.           // 1/s2: Law B's trim integral while a CSS axis flies the stick (ASC_DAP_KI's 0.3 elsewhere); 0: frozen as before
 GLOBAL ASC_CSS_IWMAX IS 0.8.         // rad/s: that integral's limit (x ASC_DAP_KI = the trim acceleration at most)
 GLOBAL ASC_CSS_WARP_KT IS 0.15.      // gain x tick at most (GRD_WARP_KT: physics warp)
+// T1303 stage C: THE ENTRY LAW inside the hold (coproc/KalsAddon.HoHold.cs, ADDONS:KALS:HOHOLDMODE): once a hand-off's
+// hold has the entry attitude (HOPREP, the orbiter alone) it flies lib_grdap's own law, grdTickK's AUTO axes, from the target's
+// alpha and lift; the orbiter alone also flies the jets' MEASURED response (GRD_RCS_A) as its authority. Copies of lib_grdap's
+// constants (sync_check.py compares each); the C# reads them as one list, HoG's order.
+GLOBAL ASC_ORB_KA IS 1.0.            // 1/s: nose-up rate per deg of alpha error (GRD_KA)
+GLOBAL ASC_ORB_KPHI IS 1.0.          // 1/s: roll rate about the velocity per deg of lift error (GRD_KPHI)
+GLOBAL ASC_ORB_KB IS 1.0.            // 1/s: nose-right rate per deg of sideslip (GRD_KB)
+GLOBAL ASC_ORB_QLIM IS 7.            // deg/s: the entry law's pitch rate at most (GRD_QLIM)
+GLOBAL ASC_ORB_PLIM IS 10.           // deg/s: its roll rate about the velocity at most (GRD_PLIM)
+GLOBAL ASC_ORB_YJA IS 5.             // deg/s2: the yaw authority at least (GRD_YJA)
+GLOBAL ASC_ORB_YJR IS 0.12.          // the aileron's share taking out the yaw jets' roll at q 0 (GRD_YJR_V[0])
+GLOBAL ASC_ORB_WARP_KY IS 0.10.      // the yaw loop's gain x tick at most (GRD_WARP_KY)
+GLOBAL ASC_ORB_PATH_TAU IS 0.2.      // s: the path rotation's filter (lib_dap PATH_TAU)
+GLOBAL ASC_ORB_RCS_P IS 4.2.         // deg/s2 a full command: the jets' measured response, pitch (GRD_RCS_A[0])
+GLOBAL ASC_ORB_RCS_R IS 8.6.         //   roll (GRD_RCS_A[1])
+GLOBAL ASC_ORB_RCS_Y IS 0.           //   yaw (GRD_RCS_A[2]: 0 = the read stands)
+GLOBAL ASC_ORB_RCS_ON IS 0.5.        // deg/s2: an RCS read under it = no jets on that axis (GRD_RCS_ON)
+GLOBAL ASC_ORB_CAP_A IS 3.           // deg: the entry law takes over once alpha, the lift and the sideslip are this near the target's
+GLOBAL ASC_ORB_CAP_W IS 0.3.         // deg/s: ... and the body rate under this
+GLOBAL ASC_ORB_REL_A IS 8.           // deg: back to the attitude law when alpha or the lift is this far off (a new target)
+GLOBAL ASC_ORB_P IS LIST(FALSE, FALSE, ASC_ORB_KA, ASC_ORB_KPHI, ASC_ORB_KB, ASC_ORB_QLIM, ASC_ORB_PLIM, ASC_ORB_T, ASC_ORB_T,
+  ASC_ORB_T, ASC_CSS_AMIN, ASC_ORB_YJA, ASC_ORB_YJR, ASC_CSS_WARP_KT, ASC_ORB_WARP_KY, ASC_ORB_PATH_TAU, ASC_ORB_RCS_P,
+  ASC_ORB_RCS_R, ASC_ORB_RCS_Y, ASC_ORB_RCS_ON, ASC_ORB_CAP_A, ASC_ORB_CAP_W, ASC_ORB_REL_A).   // [0] orbiter alone, [1] entry law allowed, then HoG's order
+// T1307 (the owner K458: an ATO / AOA hand-off to ops2q goes through the same hold, with O2Dap as the next DAP): on a hand-off to ops2q (a
+// nominal ascent, an ATO / AOA) the C# hold flies the ORBIT DAP's own law from MECO (ADDONS:KALS:HOHOLDO2: O2Dap.cs, the instance ops2q's
+// O2DAPSET continues), not Law A: the page's attitude deadband (ops2q o2Def ddb 0.5), lib_o2dap's rate back K and rate loop TAU (sync_check
+// compares them); the MNVR rate cap 10 deg/s = the hold's roll cap (T1139's roll to heads up after a late 2EO / 3EO ATO's sep flew at it;
+// a hold inside 2 x DB never reaches it; ops2q's page RATE 2 applies from its boot). FALSE = Law A as before.
+GLOBAL ASC_ORB_O2 IS TRUE.
+GLOBAL ASC_O2_DB IS 0.5.             // deg: the attitude deadband (ops2q's page DB at its start)
+GLOBAL ASC_O2_RATE IS 10.            // deg/s: the largest turn rate (see above)
+GLOBAL ASC_O2_K IS 0.15.             // deg/s per deg past the deadband (O2D_K)
+GLOBAL ASC_O2_TAU IS 1.5.            // s: the rate loop's time constant (O2D_TAU)
+GLOBAL ASC_O2_P IS LIST(FALSE, ASC_O2_DB, ASC_O2_RATE, ASC_O2_K, ASC_O2_TAU).   // HOHOLDO2's list: [0] the law on
 GLOBAL ASC_CSS_FF_TAU IS 0.5.        // s: the guidance target's rate, filtered (fed forward in Law A's AUTO axes)
 GLOBAL ASC_CSS_OMS_LIM IS 1.         // %: the OMS gimbals' limit while CSS flies
 GLOBAL ASC_CSS_LOG_EVERY IS 2.       // ticks between csv rows (25 Hz)
@@ -115,7 +161,7 @@ GLOBAL ascCss IS LEXICON("on", FALSE, "law", "", "cp", FALSE, "cr", FALSE, "hpOn
   "sh", LIST(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0), "lbA", V(0, 0, 0), "lbOn", LIST(FALSE, FALSE, FALSE),
   "fmw", V(0, 0, 0), "fmd", SHIP:FACING, "fmT", 0, "fmk", -1, "fmOn", FALSE,
   "hy", SHIP:FACING, "hyOn", FALSE, "hyw", V(0, 0, 0), "hyd", SHIP:FACING, "hyT", 0, "tb", LIST(1, 0), "dc", LIST(0, 0),
-  "tb3", V(0, 0, 1), "ks", LIST(ASC_CSS_AUTH_KS, ASC_CSS_AUTH_KS, ASC_CSS_AUTH_KS)).
+  "tb3", V(0, 0, 1), "ks", LIST(ASC_CSS_AUTH_KS, ASC_CSS_AUTH_KS, ASC_CSS_AUTH_KS), "k3", FALSE, "az3", V(0, 0, 1), "k3n", FALSE).
 
 FUNCTION ascCssAvail {
   IF NOT ADDONS:HASSUFFIX("KALS") { RETURN FALSE. }
@@ -153,20 +199,46 @@ FUNCTION ascCssShape {
 //     is near level);
 //   0: inertial, in stage 1 while the flight path is steeper than ASC_CSS_GAM_MAX or the speed under ASC_CSS_V_MIN
 //     (the bank about the velocity has no meaning near the vertical).
+//   3 (stage 2, the inertial horizontal speed under ASC_CSS_VH_MIN, back to 2 above it + ASC_CSS_VH_HYS: the RTLS
+//     turnaround, where that velocity goes through ~0 and its track swings through half a turn): the local horizon along
+//     a FROZEN heading, LOOKDIRUP(ascCss["az3"], UP): the track's at the switch, carried along the horizon each tick (the
+//     horizontal projection, so it turns with the ground track's great circle only): the angle above the horizon and the
+//     roll from the vertical as in 2, the heading off that heading. The frame's turn learners start again from 0 there.
 // A change of frame (0 -> 1, SRB SEP's 1 -> 2) re-bases the hold on the target it had, so nothing jumps. The frame's
 // turn (the gravity turn's), filtered as ascCssTgt's, is fed forward in the held axes.
 GLOBAL ASC_CSS_GAM_MAX IS 80.          // deg
 GLOBAL ASC_CSS_V_MIN IS 100.           // m/s
+GLOBAL ASC_CSS_VH_MIN IS 150.          // m/s: stage 2's inertial horizontal speed under this: frame 3 (the frozen heading)
+GLOBAL ASC_CSS_VH_HYS IS 50.           // m/s: ...and back to frame 2 above ASC_CSS_VH_MIN + this
 
 FUNCTION ascCssFrame {
   PARAMETER k.
   IF k = 1 { RETURN LOOKDIRUP(SHIP:VELOCITY:SURFACE, SHIP:UP:VECTOR). }
   IF k = 2 { RETURN LOOKDIRUP(VXCL(SHIP:UP:VECTOR, SHIP:VELOCITY:ORBIT), SHIP:UP:VECTOR). }
+  IF k = 3 { RETURN LOOKDIRUP(ascCss["az3"], SHIP:UP:VECTOR). }
   RETURN R(0, 0, 0).
 }
 
 FUNCTION ascCssKind {
-  IF NOT ascCss["s1"] { RETURN 2. }
+  IF NOT ascCss["s1"] {
+    LOCAL uv IS SHIP:UP:VECTOR.
+    LOCAL vhv IS VXCL(uv, SHIP:VELOCITY:ORBIT).
+    IF ascCss["k3"] {                   // frame 3: the heading carried along the horizon
+      SET ascCss["az3"] TO VXCL(uv, ascCss["az3"]):NORMALIZED.
+      IF vhv:MAG > ASC_CSS_VH_MIN + ASC_CSS_VH_HYS { SET ascCss["k3"] TO FALSE. RETURN 2. }
+      RETURN 3.
+    }
+    IF vhv:MAG < ASC_CSS_VH_MIN {       // the track's heading now (the nose's, then its top's, if there is none)
+      LOCAL a IS vhv.
+      IF a:MAG < 1 { SET a TO VXCL(uv, SHIP:FACING:FOREVECTOR). }
+      IF a:MAG < 0.1 { SET a TO VXCL(uv, SHIP:FACING:TOPVECTOR). }
+      SET ascCss["az3"] TO a:NORMALIZED.
+      SET ascCss["k3"] TO TRUE.
+      RETURN 3.
+    }
+    RETURN 2.
+  }
+  IF ascCss["k3"] { SET ascCss["k3"] TO FALSE. }
   LOCAL vs IS SHIP:VELOCITY:SURFACE.
   IF vs:MAG < ASC_CSS_V_MIN OR VANG(vs, SHIP:UP:VECTOR) < 90 - ASC_CSS_GAM_MAX { RETURN 0. }
   RETURN 1.
@@ -191,14 +263,17 @@ FUNCTION ascCssCatch {                  // a hold caught (h "hp" / "hr"): the fa
 FUNCTION ascCssHeld {                   // a hold's target now; its frame's turn (deg/s, VCRS sense) to ascCss[h + "w"]
   PARAMETER h.
   LOCAL k IS ascCssKind().
+  LOCAL skip IS FALSE.
   IF k <> ascCss[h + "k"] {
+    LOCAL f3 IS k = 3 OR ascCss[h + "k"] = 3.
     LOCAL d0 IS ascCssFrame(ascCss[h + "k"]) * ascCss[h].
     SET ascCss[h] TO ascCssFrame(k):INVERSE * d0.
     SET ascCss[h + "k"] TO k.
+    IF f3 { SET ascCss[h + "w"] TO V(0, 0, 0). SET skip TO TRUE. }     // the frame's turn changes at once: learn it again (not from this tick's step)
   }
   LOCAL d IS ascCssFrame(k) * ascCss[h].
   LOCAL t IS TIME:SECONDS.
-  IF ascCss[h + "t"] > 0 AND t > ascCss[h + "t"] {
+  IF NOT skip AND ascCss[h + "t"] > 0 AND t > ascCss[h + "t"] {
     LOCAL dt IS t - ascCss[h + "t"].
     LOCAL p IS ascCss[h + "d"].
     LOCAL raw IS ascCssErr(p:FOREVECTOR, p:TOPVECTOR, p:STARVECTOR, d) * (57.2958 / dt).
@@ -223,6 +298,7 @@ FUNCTION ascCssFm {
   LOCAL k IS ascCssKind().
   LOCAL d IS ascCssFrame(k).
   LOCAL t IS TIME:SECONDS.
+  IF ascCss["fmk"] >= 0 AND k <> ascCss["fmk"] AND (k = 3 OR ascCss["fmk"] = 3) { SET ascCss["fmw"] TO V(0, 0, 0). }
   IF k = ascCss["fmk"] AND ascCss["fmT"] > 0 AND t > ascCss["fmT"] {
     LOCAL dt IS t - ascCss["fmT"].
     LOCAL p IS ascCss["fmd"].
@@ -446,15 +522,56 @@ FUNCTION ascCssOms {
 FUNCTION ascCssTgt {
   PARAMETER d.
   LOCAL t IS TIME:SECONDS.
-  IF ascCss["tgt_t"] > 0 AND t > ascCss["tgt_t"] {
+  SET ascCss["tgt"] TO d.
+  // T1333 (B3b): while CSS is off nobody reads the rate (only a CSS start does, and its tau is 0.5 s), so the filter runs
+  // every 0.25 s then (dt = the span: the same average rate); every pass while CSS flies
+  IF ascCss["tgt_t"] > 0 AND t > ascCss["tgt_t"] AND (ascCss["on"] OR t - ascCss["tgt_t"] >= 0.25) {
     LOCAL dt IS t - ascCss["tgt_t"].
     LOCAL p IS ascCss["tgp"].
     LOCAL raw IS ascCssErr(p:FOREVECTOR, p:TOPVECTOR, p:STARVECTOR, d) * (57.2958 / dt).
     IF raw:MAG < 20 { SET ascCss["wf"] TO ascCss["wf"] + (raw - ascCss["wf"]) * MIN(1, dt / ASC_CSS_FF_TAU). }
-  }
+  } ELSE IF ascCss["tgt_t"] > 0 AND t > ascCss["tgt_t"] { RETURN. }
   SET ascCss["tgp"] TO d.
-  SET ascCss["tgt"] TO d.
   SET ascCss["tgt_t"] TO t.
+}
+
+// T1322: the arbiter (ascCssMode) and the toggles' greying (ops1q's adCssSet) run only when one of their inputs changed. While
+// CSS is off, a pass whose inputs equal the last pass's no-op run repeats it: the same cp / cr, nothing started or stopped, the
+// same greying (the stick axes' coupling / frame values ascCssMode refreshes are read only while CSS flies, and the pass that
+// starts CSS runs the arbiter in full). The inputs: the phase, the two wishes, SW 01 / SW 02 AUTO lost, the split-S's list
+// length, ASC_CSS_ALLOW and adCssEn (a toggle state still to be applied is never idle); ops1q tests them inline (the pass
+// is the hot path) and ascCssKeep remembers them. ascCssTgt is NOT skipped: its rate filter is a history that the next CSS
+// start reads.
+GLOBAL ASC_CSS_IN_DLL IS FALSE.         // T1382: the DLL has ASCCSSIN / ASCCSSKEY (ascCssTgt + the key test of each pass in C#, coproc/AscCssIn.cs)
+IF ADDONS:AVAILABLE("KALS") { IF ADDONS:KALS:HASSUFFIX("ASCCSSIN") { SET ASC_CSS_IN_DLL TO TRUE. ADDONS:KALS:ASCCSSKEY(LIST()). } }   // the C# key starts empty with the kOS globals (a new load)
+GLOBAL ascCssKph IS "".               // the phase of the last no-op pass ("" = none yet: the next pass runs in full)
+GLOBAL ascCssKwp IS FALSE.
+GLOBAL ascCssKwr IS FALSE.
+GLOBAL ascCssKsw IS FALSE.
+GLOBAL ascSw1Said IS FALSE.                // T1337: SW 01 stands and the CSS press was already announced
+GLOBAL ascCssKsn IS -1.
+GLOBAL ascCssKal IS FALSE.
+GLOBAL ascCssKen IS FALSE.
+
+// after a full pass: remember its inputs when it was a no-op (CSS off before and after, cp / cr unchanged, no toggle to
+// release); else the next pass runs in full again. on0 / cp0 / cr0 = ascCss before the pass; en = ascCssMode's first answer
+FUNCTION ascCssKeep {
+  PARAMETER asc, wp, wr, sw, en, rel, on0, cp0, cr0.
+  IF on0 OR ascCss["on"] OR rel OR ascCss["cp"] <> cp0 OR ascCss["cr"] <> cr0 {
+    SET ascCssKph TO "".
+    IF ASC_CSS_IN_DLL { ADDONS:KALS:ASCCSSKEY(LIST()). }   // T1382: the C# key forgets too
+    RETURN.
+  }
+  SET ascCssKph TO asc["phase"].
+  SET ascCssKwp TO wp.
+  SET ascCssKwr TO wr.
+  SET ascCssKsw TO sw.
+  SET ascCssKsn TO asc["s1c"]:LENGTH.
+  SET ascCssKal TO ASC_CSS_ALLOW.
+  SET ascCssKen TO en.
+  IF ASC_CSS_IN_DLL {                        // T1382: the same key for the C# test; an error there = forget it (the next pass runs the arbiter)
+    IF ADDONS:KALS:ASCCSSKEY(LIST(asc["phase"], wp, wr, sw, asc["s1c"]:LENGTH, ASC_CSS_ALLOW, en)) <> 0 { ADDONS:KALS:ASCCSSKEY(LIST()). }
+  }
 }
 
 // each pass (ascCssMode): Law A's stick roll / yaw axes (ascCss["tb"]: the thrust axis's cosine and sine from the nose
@@ -521,6 +638,10 @@ FUNCTION ascCssMode {
   IF ph = "PAD" { RETURN LIST(TRUE, wp, wr). }   // selectable before launch: flown from liftoff
   IF want AND NOT ascCss["on"] { ascCssStart(asc). }
   IF NOT ascCss["on"] { RETURN LIST(TRUE, wp, wr). }
+  IF ascCss["k3"] <> ascCss["k3n"] {      // the hold frame's heading frozen / released (the RTLS turnaround)
+    SET ascCss["k3n"] TO ascCss["k3"].
+    asc_note(asc, "CSS HOLD FRAME: " + (CHOOSE "HEADING FROZEN (LOW VH)" IF ascCss["k3"] ELSE "TRACK")).
+  }
   SET ascCss["ret"] TO NOT want.
   IF want { SET ascCss["rt0"] TO TIME:SECONDS. }
   // the law follows what flies: lib_ascent_dap (an SSME out, the RTLS) or kOS's steering
@@ -543,6 +664,7 @@ FUNCTION ascCssMode {
       + ascCss["hrOn"] + "," + ROUND(ascCss["stk"][0], 2) + "," + ROUND(ascCss["stk"][1], 2) + "," + ROUND(ascCss["stk"][2], 2)
       + "," + ROUND(ascCss["u"][0], 3) + "," + ROUND(ascCss["u"][1], 3) + "," + ROUND(ascCss["u"][2], 3) + ","
       + ROUND(ascCss["i"][0], 3) + "," + ROUND(ascCss["i"][1], 3) + "," + ROUND(ascCss["i"][2], 3) TO asc["log"].
+    LOG "#cssfr," + asc_met_of(asc) + "," + (CHOOSE 3 IF ascCss["k3"] ELSE 2) + "," + ROUND(VXCL(SHIP:UP:VECTOR, SHIP:VELOCITY:ORBIT):MAG, 1) TO asc["log"].
     LOG "#cssdc," + asc_met_of(asc) + "," + ROUND(ascCss["tb"][0], 4) + "," + ROUND(ascCss["tb"][1], 4) + ","
       + ROUND(ascCss["dc"][0], 3) + "," + ROUND(ascCss["dc"][1], 3) + "," + ROUND(SHIP:MASS, 2) TO asc["log"].
   }
@@ -555,6 +677,8 @@ FUNCTION ascCssStart {
   SET ascCss["law"] TO "".
   SET ascCss["ret"] TO FALSE.
   SET ascCss["rt0"] TO TIME:SECONDS.
+  SET ascCss["k3"] TO FALSE.              // the frozen heading latches afresh from the speed
+  SET ascCss["k3n"] TO FALSE.
   ascCssShReset().
   ascCssOms(TRUE).
   SET ascCss["csv"] TO "".
@@ -594,13 +718,16 @@ FUNCTION ascCssStartA {
     + ROUND(ascCss["auth"][0], 1) + " / " + ROUND(ascCss["auth"][1], 1) + " / " + ROUND(ascCss["auth"][2], 1) + " DEG/S2").
   WHEN TRUE THEN {
     IF ascCss["law"] <> "A" { RETURN FALSE. }
+    LOCAL aopo IS 0. IF AOP_ON { SET aopo TO OPCODESLEFT. SET AOP_TP[1] TO AOP_TP[1] + CONFIG:IPU - aopo. }
     ascCssTickA().
+    IF AOP_ON { SET AOP_TS[1] TO AOP_TS[1] + aopo - OPCODESLEFT. SET AOP_TN[1] TO AOP_TN[1] + 1. }
     RETURN ascCss["law"] = "A".
   }
 }
 
 // every axis back: FBWOFF, the OMS gimbals as before; after Law A the C# ascent DAP (ops1q arms it again) or kOS's
-// steering (relock), after Law B the DAP's raw output
+// steering (relock), after Law B the DAP's own output: through FBW3 when it flies AUTO there (ascDap["fbwa"], T1160:
+// the axes stay in the handler, no FBWOFF), else the raw controls
 FUNCTION ascCssStop {
   PARAMETER asc, why.
   IF NOT ascCss["on"] { RETURN. }
@@ -611,8 +738,10 @@ FUNCTION ascCssStop {
   SET ascCss["cr"] TO FALSE.
   SET ascCss["ret"] TO FALSE.
   SET ascDap["css"] TO FALSE.
-  SET ascDap["fbw"] TO FALSE.
-  LOCAL ok IS ADDONS:KALS:FBWOFF().
+  IF NOT (ascDap["on"] AND ascDap["fbwa"]) {
+    SET ascDap["fbw"] TO FALSE.
+    LOCAL ok IS ADDONS:KALS:FBWOFF().
+  }
   ascCssOms(FALSE).
   IF NOT ascDap["on"] {
     STEERINGMANAGER:RESETPIDS().

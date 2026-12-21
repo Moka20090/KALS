@@ -29,8 +29,18 @@
 // ops1q feeds the roll to heads up's rate forward too (ascDap["wff"] / "eff" / "aff", as an RTLS slew's), and the
 // wanted rates are clipped as a vector (their direction kept: the turn stays about the error's axis); clipped axis by
 // axis, the DAP chased the roll at 2 deg/s about the nose, the thrust up to 19-23 deg off PEG's direction.
+// AUTO through the addon's fly-by-wire handler (ascDap["fbwa"], T1160): with ADDONS:KALS:FBW3 the commands go
+// through it, not the raw controls. kOS's raw controls reach the vessel BEFORE AFBW's handler, which replaces them with
+// the stick whenever a stick axis reads past its threshold (an off-centre stick froze the SSME gimbals after the C# DAP's
+// hand-over: every early engine-out abort tumbled); the FBW3 handler runs after every other one and writes the command
+// alone (each tick: command - what it was handed, as a trim). Its stick readback (FBWPILOT) is CSS's only.
+// ASC_DAP_FBW FALSE, or a DLL without FBW3: the raw controls, as before.
 @LAZYGLOBAL OFF.
 
+IF NOT (DEFINED AOP_ON) { GLOBAL AOP_ON IS FALSE. }   // T1369: the trigger meter (AOP_ON only; ops1q aop_log writes #opt)
+IF NOT (DEFINED AOP_TS) { GLOBAL AOP_TS IS LIST(0, 0, 0, 0, 0, 0). }   // opcodes per trigger: 0 dap 1 css 2 cwuiTick 3 cwTick 4 gpc 5 sail
+IF NOT (DEFINED AOP_TP) { GLOBAL AOP_TP IS LIST(0, 0, 0, 0, 0, 0). }   // T1369: opcodes used in the tick before each trigger started
+IF NOT (DEFINED AOP_TN) { GLOBAL AOP_TN IS LIST(0, 0, 0, 0, 0, 0). }   // calls
 GLOBAL ASC_DAP_WN IS 1.0.                   // rad/s, each axis
 GLOBAL ASC_DAP_ZETA IS 0.8.
 GLOBAL ASC_DAP_WMAX IS 2.0.                 // deg/s
@@ -52,9 +62,16 @@ GLOBAL ASC_DAP_S1_IYY IS LIST(-0.00296685, 15.9702, -1585.72).
 GLOBAL ASC_DAP_S1_IZZ IS LIST(-0.0230307, 125.159, -2786.32).
 GLOBAL ASC_DAP_S1_IYZ IS LIST(-0.00395591, 3.97758, -1983.36).
 GLOBAL ASC_DAP_CS_TMAX IS 10.
+IF NOT (DEFINED ASC_DAP_FBW) { GLOBAL ASC_DAP_FBW IS TRUE. }   // AUTO through FBW3 when the addon has it (T1160)
 
 GLOBAL ascDap IS LEXICON("on", FALSE, "tgt", SHIP:FACING, "n", 0, "wff", V(0, 0, 0), "eff", V(0, 0, 0), "aff", V(0, 0, 0),
-  "roll1", FALSE, "css", FALSE, "fbw", FALSE, "ihk", FALSE, "ihs", "").
+  "roll1", FALSE, "css", FALSE, "fbw", FALSE, "fbwa", FALSE, "ihk", FALSE, "ihs", "").
+
+FUNCTION ascDapFbwOk {                      // AUTO through FBW3: ASC_DAP_FBW and the addon has it
+  IF NOT ASC_DAP_FBW { RETURN FALSE. }
+  IF NOT ADDONS:HASSUFFIX("KALS") { RETURN FALSE. }
+  RETURN ADDONS:KALS:HASSUFFIX("FBW3").
+}
 
 FUNCTION ascDapPoly {
   PARAMETER c, m.
@@ -77,11 +94,18 @@ FUNCTION ascDapStart {
   SET ascDap["sat"] TO 0.
   ascDapModel(ascDap["ex"], ascDap["ey"], ascDap["ez"]).
   SET ascDap["tb"] TO TIME:SECONDS + ASC_DAP_BDT.
+  SET ascDap["fbwa"] TO ascDapFbwOk().
+  IF ascDap["fbwa"] AND NOT ascDap["fbw"] {  // AUTO through FBW3: the raw controls released (a raw value would read as the stick)
+    SET SHIP:CONTROL:NEUTRALIZE TO TRUE.
+    SET ascDap["fbw"] TO TRUE.
+  }
   IF NOT ascDap["on"] {
     SET ascDap["on"] TO TRUE.
     WHEN TRUE THEN {
       IF NOT ascDap["on"] { RETURN FALSE. }
+      LOCAL aopo IS 0. IF AOP_ON { SET aopo TO OPCODESLEFT. SET AOP_TP[0] TO AOP_TP[0] + CONFIG:IPU - aopo. }
       ascDapTick().
+      IF AOP_ON { SET AOP_TS[0] TO AOP_TS[0] + aopo - OPCODESLEFT. SET AOP_TN[0] TO AOP_TN[0] + 1. }
       RETURN TRUE.
     }
   }
@@ -91,7 +115,8 @@ FUNCTION ascDapStop {
   SET ascDap["on"] TO FALSE.
   SET ascDap["roll1"] TO FALSE.
   SET ascDap["css"] TO FALSE.
-  IF ascDap["fbw"] {                         // the ascent's CSS flew this DAP through FBW3
+  SET ascDap["fbwa"] TO FALSE.
+  IF ascDap["fbw"] {                         // this DAP flew through FBW3 (AUTO with the addon, or the ascent's CSS)
     SET ascDap["fbw"] TO FALSE.
     ADDONS:KALS:FBWOFF().
   }
@@ -258,7 +283,7 @@ FUNCTION ascDapTick {
   SET ascDap["u"] TO u.
   SET ascDap["e"] TO ea.
   SET ascDap["w"] TO w.
-  IF ascDap["fbw"] {                         // through the FBW handler (it reads the stick)
+  IF ascDap["fbw"] {                         // through the FBW handler: the command alone (the stick read back for CSS only)
     ADDONS:KALS:FBW3(u:X, u:Y, u:Z).
   } ELSE {
     SET SHIP:CONTROL:PITCH TO u:X.

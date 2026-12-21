@@ -134,6 +134,7 @@ GLOBAL LD_DUMP_RATE IS 10.                  // % of each tank's capacity per sec
 GLOBAL LD_CG_TGT IS 0.25.                   // m: the main gear's contact ahead of the CoM (ldGearGeom's) the targeter leaves
 GLOBAL LD_CG_DB IS 0.02.                    // m: nothing dumped, and the mono trim done, within this of the target
 GLOBAL LD_MP_ITER IS 3.                     // mono transfers at most (each re-aimed from the CoM it left)
+GLOBAL LD_MP_EDGE IS 0.1.                    // units: a mono transfer stays this far from emptying its source / filling its target
 GLOBAL LD_MP_WAIT IS 6.                     // s: a transfer still running after this is stopped (200 units take 4 s)
 GLOBAL LD_DUMP_LOG_S IS 6.                  // s after the start: the dump's outcome and the gear geometry to the log
 GLOBAL LD_THETA_WARN_FT IS 50.              // the tail's clearance on the HUD (the 13 deg pitch
@@ -610,13 +611,14 @@ FUNCTION ldState {                          // the runway state + the TAEM state
 FUNCTION ldFd {                             // sets ldFdLift / ldFdDrag (m/s2) at the end of each window
     PARAMETER win.
     LOCAL now IS TIME:SECONDS.
-    LOCAL vv IS SHIP:VELOCITY:ORBIT.
     SET ldFdNew TO FALSE.
     IF ldFdPt < 0 {
+        LOCAL vv IS SHIP:VELOCITY:ORBIT.
         SET ldFdPv TO vv. SET ldFdPb TO LATLNG(0, 0):ALTITUDEPOSITION(0) - SHIP:BODY:POSITION. SET ldFdPt TO now. RETURN.
     }
     LOCAL dt IS now - ldFdPt.
     IF dt < win { RETURN. }
+    LOCAL vv IS SHIP:VELOCITY:ORBIT.        // read at the window's end only (B9: not a vector a tick)
     LOCAL bp IS LATLNG(0, 0):ALTITUDEPOSITION(0) - SHIP:BODY:POSITION.      // read at the window's end only: the tick's budget
     // the raw frame turns with the body below KSP's inverse-rotation altitude, so the previous sample sits in axes that
     // have turned by w dt; differenced as it is, the window would carry -w x v_orb. The turn is measured on the
@@ -867,8 +869,10 @@ FUNCTION ldMpTick {                         // the mono fine trim, each pass aft
     LOCAL mtRa IS ldMpRs(mtAp).
     LOCAL mtD IS VDOT(mtFp:POSITION - mtAp:POSITION, SHIP:FACING:FOREVECTOR).     // m, the tanks' spacing
     LOCAL mtU IS ABS(mtE) * SHIP:MASS / (mtRf:DENSITY * MAX(mtD, 1)).            // units to move
-    IF mtE > 0 { SET mtU TO MIN(mtU, MIN(mtRa:AMOUNT, mtRf:CAPACITY - mtRf:AMOUNT)). }
-    ELSE { SET mtU TO MIN(mtU, MIN(mtRf:AMOUNT, mtRa:CAPACITY - mtRa:AMOUNT)). }
+    // never the whole source or the whole room: a TRANSFER that empties its source (or fills its target) ends in kOS's own
+    // "Source is out of MonoPropellant" error and a Failed status although it moved every unit (SAIL 20261216_070944, 15.2 of 15.2)
+    IF mtE > 0 { SET mtU TO MIN(mtU, MIN(mtRa:AMOUNT, mtRf:CAPACITY - mtRf:AMOUNT) - LD_MP_EDGE). }
+    ELSE { SET mtU TO MIN(mtU, MIN(mtRf:AMOUNT, mtRa:CAPACITY - mtRa:AMOUNT) - LD_MP_EDGE). }
     IF mtD < 1 OR mtU < 0.5 {
         ldMpSay("short (" + (CHOOSE "no tank spacing" IF mtD < 1 ELSE (CHOOSE "the aft tank empty or the forward full" IF mtE > 0
                 ELSE "the forward tank empty or the aft full")) + ")", mtF).
@@ -1396,7 +1400,9 @@ FUNCTION landRun {
     LOCAL cueNew IS TRUE.
     LOCAL bl IS LEXICON("req", FALSE, "on", FALSE, "end", FALSE, "qbars", 0, "qbarf", 0, "qbard", 0, "nzc", 0, "dit", FALSE,
         "sh_t", -1, "sh", LIST(), "sh_side", 0).   // the bailout; the coast search's state (lib_coast)
+    LOCAL stCyc IS FALSE.                   // B9: the cycle's ldState is this tick's: the pitch step below reuses it
     UNTIL tg["tg_end"] OR dDone OR bl["end"] {
+        SET stCyc TO FALSE.
         IF tdDue {                          // the pages, one tick after their cycle (tdTick reads no key the pitch loop writes)
             SET tdDue TO FALSE.
             tdTick(tg, tdSt).
@@ -1406,7 +1412,12 @@ FUNCTION landRun {
             SET tdNxt TO 0.
             IF tdFast() {                   // (a fallback since the cycle's draw: no kOS redraws)
                 SET tdNxt TO tdGridNx(uiRt()).
-                tdTick(tg, ldState(), FALSE).
+                IF tdLv = 1 { tdTick(tg, 0, FALSE). }       // T1332: the addon reads the vessel itself, kOS builds no ldState
+                ELSE {
+                    LOCAL tdS IS ldState().
+                    IF tdLv = 2 { tdStChk(tdS). }
+                    tdTick(tg, tdS, FALSE).
+                }
             }
         }
         dapBailTick().                      // a BAILOUT first press unconfirmed in time is dropped
@@ -1422,6 +1433,7 @@ FUNCTION landRun {
         IF TIME:SECONDS >= tNext {
             SET tNext TO tNext + TG_DTG.
             SET st TO ldState().
+            SET stCyc TO TRUE.
             IF dCssR {                              // CSS roll: the guidance's bank slew follows the vehicle
                 SET tg["phic_at"] TO taemg_ship_to_bank(dapBank()).
                 SET tg["phic_rate"] TO 0.
@@ -1493,7 +1505,7 @@ FUNCTION landRun {
         IF TIME:SECONDS >= tSub {           // the pitch loop, TG_NZL_NSUB updates per guidance cycle
             LOCAL dts IS TG_DTG / TG_NZL_NSUB.
             SET tSub TO tSub + dts.
-            SET st TO ldState().
+            IF NOT stCyc { SET st TO ldState(). }
             IF dCssP {                      // CSS pitch: the pitch loop re-seeded on the vehicle (bumpless back to AUTO)
                 ldFcSeed(tg, ldAlphaNow(), ldFdLift / TG_GO, st["qbar"], st["mach"]).   // fcs_trim_seed
                 SET ldAlpha TO tg["alpha_rl"].
@@ -1656,7 +1668,7 @@ FUNCTION landRun {
                 }
             }
         }
-        // SW 02 GUIDANCE LOST (A/L): the last COMMAND is held (no bank, alpha, Nz or speedbrake update, no automatic gear / chute). The step itself still runs, so
+        // SW 02 GUIDANCE LOST (A/L): the last COMMAND is held (no bank, alpha, Nz or speedbrake update; the gear and the chute are the crew's calls and still come, T1305). The step itself still runs, so
         // the cues (flare triangles, OGS), the altitude error and the mode word keep their live values (lib_hudg blanks only the diamond and the decel cue)
         LOCAL alLost IS FALSE.
         IF DEFINED FLFX_SWPROG { SET alLost TO flfxSwGuid("A/L"). }
@@ -1677,11 +1689,11 @@ FUNCTION landRun {
             IF NOT alLost { ldPubBank(CHOOSE 0 IF wow ELSE taemg_bank_to_ship(fc["bank"]), AL_DT). }   // Held while SW 02 holds A/L
             LOCAL sbc IS MIN(ags["dsbc_al"], CHOOSE LD_SB_GROUND_MAX IF wow ELSE AL_SB_MAX).
             IF NOT alLost { SET dGdSb TO sbc / 2. }   // Held while SW 02 holds A/L
-            IF ags["rco_lg_deploy"] AND NOT gearDown AND NOT alLost {
+            IF ags["rco_lg_deploy"] AND NOT gearDown {   // T1305: the crew's call, not guidance: SW 02 (A/L guidance lost) does not stop it
                 GEAR ON. SET gearDown TO TRUE. SET gearT TO TIME:SECONDS. ldSay("gear down at " + ROUND(nav["h"] / AL_FT) + " ft").
                 SET geomT TO TIME:SECONDS + 10.     // the gear geometry once the gear is down and locked
             }
-            IF ags["rco_dc_deploy"] AND NOT chuteOut AND NOT alLost { ldChute("deploy chute"). SET chuteOut TO TRUE. SET chuteT TO TIME:SECONDS. }
+            IF ags["rco_dc_deploy"] AND NOT chuteOut { ldChute("deploy chute"). SET chuteOut TO TRUE. SET chuteT TO TIME:SECONDS. }
             IF chuteT >= 0 AND TIME:SECONDS >= chuteT AND chutePost < 3 {
                 ldChuteProbe().
                 SET chuteT TO chuteT + 1.

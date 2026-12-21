@@ -74,20 +74,33 @@ namespace KalsCoproc
                 MethodInfo ie = tMw.GetMethod("IsInsideMyExposedPortion", A);
                 if (onGui == null) throw new Exception("GUIWindow has no OnGUI");
                 if (scr == null) throw new Exception("no RectExtensions.ScreenRect");
-                var h = new HarmonyLib.Harmony("kals.guiscale");
-                var pre = new HarmonyLib.HarmonyMethod(typeof(GuiScale).GetMethod("PreGui", BindingFlags.Static | BindingFlags.NonPublic));
-                var fin = new HarmonyLib.HarmonyMethod(typeof(GuiScale).GetMethod("FinGui", BindingFlags.Static | BindingFlags.NonPublic));
-                h.Patch(onGui, prefix: pre, finalizer: fin);
-                h.Patch(scr, postfix: new HarmonyLib.HarmonyMethod(typeof(GuiScale).GetMethod("PostScreen", BindingFlags.Static | BindingFlags.NonPublic)));
-                var enter = new HarmonyLib.HarmonyMethod(typeof(GuiScale).GetMethod("PreMouse", BindingFlags.Static | BindingFlags.NonPublic));
-                var leave = new HarmonyLib.HarmonyMethod(typeof(GuiScale).GetMethod("FinMouse", BindingFlags.Static | BindingFlags.NonPublic));
-                foreach (MethodInfo m in new[] { ul, fc, ie })
-                    if (m != null) h.Patch(m, prefix: enter, finalizer: leave);
+                HarmonyApply(onGui, scr, new[] { ul, fc, ie });   // the only code that names HarmonyLib, in its own method (below)
                 patched = true;
                 return "";
             }
-            catch (Exception ex) { Error = "patch: " + ex.GetType().Name + ": " + ex.Message; return Error; }
+            catch (Exception ex) { Error = "patch: " + ex.GetType().Name + ": " + ex.Message; Say("not scaled (no Harmony?): " + Error); return Error; }
         }
+
+        // THE HARMONY CALLS, ALONE IN A METHOD OF THEIR OWN (the reasoning for AudioGuard, RcsJets, Paint and KalsAddon.Rails too): Mono
+        // JIT-compiles a method's whole body on its first call, and a body that names HarmonyLib's types throws (FileNotFoundException) when
+        // GameData/000_Harmony is missing. In Patch() that would be outside Patch()'s own try (and Set()'s caller would get it); called from
+        // inside the try, it lands in the catch above. NoInlining keeps the JIT from folding it back into Patch(). PadFrame.Patch() has the
+        // same shape.
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        static void HarmonyApply(MethodInfo onGui, MethodInfo scr, MethodInfo[] mouse)
+        {
+            var h = new HarmonyLib.Harmony("kals.guiscale");
+            var pre = new HarmonyLib.HarmonyMethod(typeof(GuiScale).GetMethod("PreGui", BindingFlags.Static | BindingFlags.NonPublic));
+            var fin = new HarmonyLib.HarmonyMethod(typeof(GuiScale).GetMethod("FinGui", BindingFlags.Static | BindingFlags.NonPublic));
+            h.Patch(onGui, prefix: pre, finalizer: fin);
+            h.Patch(scr, postfix: new HarmonyLib.HarmonyMethod(typeof(GuiScale).GetMethod("PostScreen", BindingFlags.Static | BindingFlags.NonPublic)));
+            var enter = new HarmonyLib.HarmonyMethod(typeof(GuiScale).GetMethod("PreMouse", BindingFlags.Static | BindingFlags.NonPublic));
+            var leave = new HarmonyLib.HarmonyMethod(typeof(GuiScale).GetMethod("FinMouse", BindingFlags.Static | BindingFlags.NonPublic));
+            foreach (MethodInfo m in mouse)
+                if (m != null) h.Patch(m, prefix: enter, finalizer: leave);
+        }
+
+        static void Say(string s) { try { Debug.Log("[KalsGuiScale] " + s); } catch (Exception) { } }
 
         // ---- GUIWindow.OnGUI
         static void PreGui(object __instance, ref bool __state)

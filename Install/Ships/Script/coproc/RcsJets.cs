@@ -386,21 +386,30 @@ namespace KalsCoproc
             pfTried = true;
             try
             {
-                var h = new HarmonyLib.Harmony("kals.rcsduty");
-                var pre = new HarmonyLib.HarmonyMethod(typeof(RcsJets).GetMethod("PreFixed", BindingFlags.Static | BindingFlags.NonPublic));
-                int n = 0;
-                foreach (Type ty in new Type[] { typeof(ModuleRCS), typeof(ModuleRCSFX) })
-                {
-                    MethodInfo mi = ty.GetMethod("FixedUpdate", BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public | BindingFlags.DeclaredOnly);
-                    if (mi == null) continue;
-                    h.Patch(mi, prefix: pre);
-                    n++;
-                }
+                int n = HarmonyApply();       // the only code that names HarmonyLib, in its own method (below)
                 if (n == 0) throw new Exception("no ModuleRCS.FixedUpdate");
                 pfOk = true;
                 Debug.Log("[KalsCoproc] T927 RCS duty prefix: " + n + " FixedUpdate method(s) patched (THRUST LOW switched at the start of the module's tick)");
             }
             catch (Exception ex) { PreError = ex.GetType().Name + ": " + ex.Message; Debug.Log("[KalsCoproc] T927 RCS duty prefix not installed: " + PreError + " (THRUST LOW by the old Hold switch, no plume)"); }
+        }
+
+        // The Harmony calls, alone in a method of their own (NoInlining): a missing GameData/000_Harmony then throws inside InstallPrefix()'s try
+        // (the catch above), not in Hold()'s frame on every call. The reasoning: GuiScale.HarmonyApply.
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+        static int HarmonyApply()
+        {
+            var h = new HarmonyLib.Harmony("kals.rcsduty");
+            var pre = new HarmonyLib.HarmonyMethod(typeof(RcsJets).GetMethod("PreFixed", BindingFlags.Static | BindingFlags.NonPublic));
+            int n = 0;
+            foreach (Type ty in new Type[] { typeof(ModuleRCS), typeof(ModuleRCSFX) })
+            {
+                MethodInfo mi = ty.GetMethod("FixedUpdate", BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public | BindingFlags.DeclaredOnly);
+                if (mi == null) continue;
+                h.Patch(mi, prefix: pre);
+                n++;
+            }
+            return n;
         }
 
         static void PreFixed(ModuleRCS __instance)

@@ -13,6 +13,7 @@ namespace KalsCoproc
         partial void RegisterTd()
         {
             tdHost = TdReg.Register(shared.Cpu, (n, s) => AddSuffix(n, s), null);
+            RegisterTdLive();        // T1332: TDDRAWV / TDSTCHK (KalsAddon.TdLive.cs)
         }
     }
 }

@@ -192,7 +192,7 @@ GLOBAL ASC_SITES IS LIST(
 GLOBAL ASC_RTLS_SITE IS ASC_SITES[0]["rtls"].   // ops1q: the pad's site's (asc_site_set)
 GLOBAL ASC_RTLS_H_PPD IS 55500.0.   // m above R: PEG's RDMAG at the PPD start
 GLOBAL ASC_RTLS_GAMD IS 3.0.   // deg: PEG's flight path angle at the PPD start
-GLOBAL ASC_RTLS_A_MECO IS LIST(-64.47, 0.007094, 912.4).   // 4.8.5: the MECO line V_RHO = A5 + A6 RTHETA - A7 gam (m/s, 1/s, m/s per rad)
+GLOBAL ASC_RTLS_A_MECO IS LIST(292.0, 0.00499, 912.4).   // 4.8.5: the MECO line V_RHO = A5 + A6 RTHETA - A7 gam (m/s, 1/s, m/s per rad); T1339 (the owner K478, his RTLSs low on energy): A5 / A6 refit from (-64.47, 0.007094), which handed TAEM 2.5-7 km EOW under EN (flown 3-4.7 km, MEP every time); sim pad -> MECO -> GRTLS -> TAEM at EO 5.5 .. 165 s now +0.3 .. +1.8 km
 // A5 is 30 m/s above the fit's -94.47 (offline GRTLS: TAEM CLEAN 6 of 6; the powered RTLS valid 0-169 s)
 // The fuel dissipation thrust angle (FSSR 4.6.6): THETA_0 + THETA_1 V + THETA_4 HDOT below V_SWTCH, V and HDOT the
 // relative speed and climb rate at the RTLS's start (an SSME out in stage 1: at the SRB separation). KSC's: about

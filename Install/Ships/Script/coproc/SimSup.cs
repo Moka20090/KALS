@@ -664,7 +664,7 @@ namespace KalsCoproc
 
         public void Reset()
         {
-            Draws = 0; Picked = 0; PickedPh[0] = PickedPh[1] = PickedPh[2] = 0; PhaseT[0] = PhaseT[1] = PhaseT[2] = 0; LastFire = -1e9; Acc = 0; E = -1; Pending.Clear(); Fired.Clear(); FiredPh.Clear(); PhRound.Clear(); Recent.Clear(); LastWhy = ""; DblOpen = false; LastWasDouble = false; Force = -1; Bb = 0; OcLabel = ""; vr0 = -1; vNow = -1; lastVn = -1; Vr = -1; vrPrev = -1; vrDec = 0; vrLive = false; SlotAt = -1; RevSeen = 0; Started.Clear(); edgeTal = edgeAto = edgeRtn = greenLo = greenHi = edgeSrb = edgeT2 = edgeV3T = edgeV3A = edgeTo = edgeAo = edgeGo = edgeG3 = edgeMn = edgeLate = edgeR2G = edgeR2B = -1;
+            Draws = 0; Picked = 0; PickedPh[0] = PickedPh[1] = PickedPh[2] = 0; PhaseT[0] = PhaseT[1] = PhaseT[2] = 0; LastFire = -1e9; Acc = 0; E = -1; Pending.Clear(); Fired.Clear(); FiredPh.Clear(); PhRound.Clear(); Recent.Clear(); LastWhy = ""; holdT = 0; DblOpen = false; LastWasDouble = false; Force = -1; Bb = 0; OcLabel = ""; vr0 = -1; vNow = -1; lastVn = -1; Vr = -1; vrPrev = -1; vrDec = 0; vrLive = false; SlotAt = -1; RevSeen = 0; Started.Clear(); edgeTal = edgeAto = edgeRtn = greenLo = greenHi = edgeSrb = edgeT2 = edgeV3T = edgeV3A = edgeTo = edgeAo = edgeGo = edgeG3 = edgeMn = edgeLate = edgeR2G = edgeR2B = -1;
         }
 
         public void Host(string prog, string codes)
@@ -1066,6 +1066,7 @@ namespace KalsCoproc
             switch (n) { case "ABORT_TAL": case "ABORT_ATO": case "ABORT_RTLS": case "GREEN_2EO": case "GREEN_2EO_END": case "SRB_SEP": case "TAL_2EO": case "V3_TAL": case "V3_ATO": case "TAL_OPEN": case "ATO_OPEN": case "GREEN_OPEN": case "GREEN3_OPEN": case "RTLS_2EO_GREEN": case "RTLS_2EO_BLUE": case "MECO": case "MECO_NEAR": case "S2_LATE": return true; }
             return false;
         }
+        public const double SplitLastOut = 55;              // MET s: the last 2nd out of a SPLITS draw (ops1q ASC_S1C_BAIL_MET 56 less 1 s)
         public const double V3Gap = 8;                       // s: the shortest gap between the outs of one backbone (the planner's own pacing; the 1st -> 2nd of the old modes is 20+)
         public const double Green2Off2 = 18;                 // The longest offset (s) of the 2EO GREEN's out 2 after GREEN_OPEN
         public const double BlueSpread = 8;                  // s of spread on the stage 2 floor of a BLUE outcome
@@ -1226,10 +1227,11 @@ namespace KalsCoproc
             {
                 case OcSplit2:
                 case OcSplit3:                                                  // every out inside stage 1: the second (and third) out before the SRB sep = SPLITS
-                    lo1 = now; hi1 = edgeSrb - V3Gap * (n + 1) - 6;
+                    // the 2nd out must come before ops1q's ASC_S1C_BAIL_MET (56): a later one defaults to BAILOUT (SPLIT-S NO REACH, by design), so a SPLITS draw is only fair game inside it
+                    lo1 = now; hi1 = Math.Min(edgeSrb - V3Gap * (n + 1) - 6, SplitLastOut - V3Gap - 5);
                     t1 = AddOut(s, src, lo1, hi1, ex, 0, 0, now);
                     if (t1 < 0) { Bb = 1; return; }
-                    t2 = AddOut(s, src, t1 + V3Gap, Math.Max(t1 + V3Gap + 5, edgeSrb - V3Gap * (n - 1) - 4), ex, 0, 0, now);
+                    t2 = AddOut(s, src, t1 + V3Gap, Math.Min(SplitLastOut, Math.Max(t1 + V3Gap + 5, edgeSrb - V3Gap * (n - 1) - 4)), ex, 0, 0, now);
                     if (n == 3 && t2 >= 0) AddOut(s, src, t2 + V3Gap, Math.Max(t2 + V3Gap + 5, edgeSrb - 4), ex, 0, OptThird, now);
                     break;
                 case OcBlue2:                                                   // TAL open, the second out in stage 2 before any 2EO mode opens (the GREEN window / the 2EO TAL boundary)
@@ -1531,6 +1533,7 @@ namespace KalsCoproc
             foreach (SimPointDef q in Points) if (q.Name == name) p = q;
             if (p == null || lv < p.MinLevel || (" " + p.Progs + " ").IndexOf(" " + Prog + " ", StringComparison.Ordinal) < 0) return 0;
             if (Room(s) <= 0) return 0;
+            if (HoldActive()) return 0;                          // T1365: a forced RTLS 2EO's flight takes no point draw (PPA fires with the colour mark) until out 2 has fired
             if (edgeUt <= 0) edgeUt = now;
             double vn = VClock(now, phase);                                       // the pick clock; the edge keeps its distance from now on it
             edgeUt = MapEdge(edgeUt, now, vn);                                    // A future edge (EI, predicted) is mapped at the clock's rate now (the time part before EI), not 1:1
@@ -1692,7 +1695,7 @@ namespace KalsCoproc
                 foreach (SimPick w in Pending) if (w.Wait.Length == 0) { w.Due += vstep; w.Expire += vstep; }
                 return "";
             }
-            if ((randOk || Ph == PhOrbit) && dt > 0 && Room(s) > 0)
+            if ((randOk || Ph == PhOrbit) && dt > 0 && Room(s) > 0 && !HoldRand(step0))
             {
                 string c0, t0;
                 var fly = new HashSet<string>();
@@ -1784,6 +1787,25 @@ namespace KalsCoproc
                 return Text(p);
             }
             return "";
+        }
+        // T1356: a forced RTLS 2EO outcome keeps the random draws off its flight until out 2 has fired (it waits for the RTLS colour mark; BRUTAL's own
+        // SW 02 / GPC picks wrecked the RTLS before its GREEN: 2 forced flights of 2 never flew the 2EO they named). Bounded: the ascent's random clock, so a mark that never comes frees the draws.
+        public const double RtlsHoldT = 330;   // T1363: the GREEN mark came 241.7 ascent s after the force in SAIL 073524 (the 220 cap freed a DPS 01 draw 4 s early); the latest mark is ~255 s
+        double holdT = 0;
+        bool HoldActive()   // T1365: the same condition as HoldRand, without counting time
+        {
+            if (Force != OcRtls2G && Force != OcRtls2B) return false;
+            if (holdT >= RtlsHoldT) return false;
+            int outs = 0; foreach (KeyValuePair<string, int> kv in Fired) if (kv.Key.StartsWith("MPS 01|", StringComparison.Ordinal)) outs += kv.Value;
+            return outs < 2;
+        }
+        bool HoldRand(double st)
+        {
+            if (Force != OcRtls2G && Force != OcRtls2B) return false;
+            if (holdT >= RtlsHoldT) return false;
+            int outs = 0; foreach (KeyValuePair<string, int> kv in Fired) if (kv.Key.StartsWith("MPS 01|", StringComparison.Ordinal)) outs += kv.Value;
+            if (outs >= 2) { holdT = 0; return false; }   // T1365: out 2 fired: the next forced flight's cap starts at 0 (it was never reset)                                   // T1360: out 2 has FIRED (not the colour mark): the draws resume
+            holdT += st; return true;                                       // T1360: held from the tick the force is set, before out 1 is even planned
         }
         static string Text(SimPick p) { return p.Code + "|" + p.Target + "|" + p.Value + "|" + p.Mode; }
 

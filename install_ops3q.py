@@ -1,4 +1,4 @@
-r"""KAL/S v1.0.1 install: installs this release into a KSP folder, fresh or over an earlier KAL/S or SOCK release (KAL/S
+r"""KAL/S v1.1 install: installs this release into a KSP folder, fresh or over an earlier KAL/S or SOCK release (KAL/S
 was called SOCK until v0.22). Double-click INSTALL.bat (beside this file), with KSP closed.
 
   1. Finds your KSP folders (the ones with KSP_x64.exe and GameData): this folder or one above it, Steam's libraries,
@@ -83,7 +83,7 @@ import time
 from collections import deque
 from contextlib import redirect_stdout
 
-RELEASE = 'KAL/S v1.0.2'
+RELEASE = 'KAL/S v1.1'
 HERE = os.path.dirname(os.path.abspath(__file__))
 SRC = os.path.join(HERE, 'Install')
 KNOWN = os.path.join(HERE, 'known_files.txt')

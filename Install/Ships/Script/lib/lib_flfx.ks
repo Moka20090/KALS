@@ -270,7 +270,7 @@ FUNCTION flfxTick {                          // lib_failui's fuiSched: the effec
     IF FLFX_AUTOWANT AND NOT flfxAutoHeld() {          // nothing holds the DAP any more: the crew (the test flight's) re-selects AUTO, once
         SET FLFX_AUTOWANT TO FALSE.
         LOCAL na IS flfxAutoNow().
-        flLog("RESTART SW DONE: THE CREW RE-SELECTS AUTO (" + na + " DAP(S), SAIL: NO PILOT)").
+        flLog("RESTART SW DONE: AUTO (" + na + " DAP(S))").
     }
     IF FLFX_ECAP:LENGTH > 0 OR FLFX_EGLK:LENGTH > 0 {
         FOR en IN SHIP:ENGINES {
@@ -406,6 +406,7 @@ FUNCTION flfxSwAlphaLost {                  // TRUE while SW 02 ALPHA MOD holds:
 }
 FUNCTION flfxSwAutoLost {                   // the DAP's AUTO refusal for a program (prog) flying a guidance phase (ph): SW 01 on prog, or SW 02 on ph past DAP_GD_LOST_S
     PARAMETER prog, ph.
+    IF FL_ACTIVE:LENGTH = 0 { RETURN FALSE. }   // T1322: all three tests below read FL_ACTIVE: nothing failed = FALSE (the ascent asks it twice a pass)
     IF flfxSwLost("SW 01", prog) { RETURN TRUE. }
     LOCAL pe IS flfxPassEnt().               // DPS 05 = AUTO lost at once; DPS 04 = the held phase, DAP_GD_LOST_S later (as SW 02)
     IF pe:LENGTH > 0 {
