@@ -158,7 +158,7 @@ namespace KalsCoproc
                 if (v == null) return "error no vessel";
                 if (hoOn) HoOff("re-armed");
                 try { O2dOff("HAND-OFF HOLD ON"); } catch (Exception) { }   // As AsdArm
-                try { PxOff("hand-off hold on"); } catch (Exception) { }
+                try { PxOff("hand-off hold on"); rbC.Stop("HAND-OFF HOLD"); } catch (Exception) { }
                 var pl = (ListValue)l[5];
                 if (pl.Count < (int)HoP.N) return "error " + pl.Count + " parameters, want " + (int)HoP.N;
                 for (int k = 0; k < (int)HoP.N; k++) hoPar[k] = HoD(pl[k]);

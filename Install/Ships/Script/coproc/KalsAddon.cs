@@ -34,7 +34,7 @@ namespace KalsCoproc
             AddSuffix("TGCYCLE", new ThreeArgsSuffix<StringValue, Lexicon, Lexicon, ListValue>(TgCycle));
             // each further offload is its own file (KalsAddon.<part>.cs, a partial of this class) that adds its suffixes
             // here; a part left out of the build simply has no suffixes (C# drops an unimplemented partial method's call)
-            RegisterAl(); RegisterFam(); RegisterDap(); RegisterPeg(); RegisterPad(); RegisterAoa(); RegisterDeorbit(); RegisterAd(); RegisterEntry(); RegisterGrtls(); RegisterTd(); RegisterRtls(); RegisterTj(); RegisterEd(); RegisterTraj(); RegisterCape(); RegisterFar(); RegisterYawJet(); RegisterEngInd(); RegisterHoHold(); RegisterGrd(); RegisterHoHud(); RegisterAscCss(); RegisterAscDap(); RegisterRcsDv(); RegisterRw(); RegisterAscHud(); RegisterLever(); RegisterArm(); RegisterKeys(); RegisterPr(); RegisterOd(); RegisterO2Dap(); RegisterRails(); RegisterOmsLine(); RegisterO2Burn(); RegisterSail(); RegisterSnd(); RegisterFail(); RegisterRcsMap(); RegisterPaint(); RegisterWApply(); RegisterHudWin(); RegisterAscMeco(); RegisterProx(); RegisterScreen(); RegisterGuiScale(); RegisterDrain(); RegisterAscLog(); RegisterFlLog();
+            RegisterAl(); RegisterFam(); RegisterDap(); RegisterPeg(); RegisterPad(); RegisterAoa(); RegisterDeorbit(); RegisterAd(); RegisterEntry(); RegisterGrtls(); RegisterTd(); RegisterRtls(); RegisterTj(); RegisterEd(); RegisterTraj(); RegisterCape(); RegisterFar(); RegisterYawJet(); RegisterEngInd(); RegisterHoHold(); RegisterGrd(); RegisterHoHud(); RegisterAscCss(); RegisterAscDap(); RegisterRcsDv(); RegisterRw(); RegisterAscHud(); RegisterLever(); RegisterArm(); RegisterKeys(); RegisterPr(); RegisterOd(); RegisterO2Dap(); RegisterRails(); RegisterOmsLine(); RegisterO2Burn(); RegisterSail(); RegisterSnd(); RegisterFail(); RegisterRcsMap(); RegisterPaint(); RegisterWApply(); RegisterHudWin(); RegisterAscMeco(); RegisterProx(); RegisterRndz(); RegisterScreen(); RegisterGuiScale(); RegisterDrain(); RegisterAscLog(); RegisterFlLog();
         }
 
         partial void RegisterAl();     // A/L guidance + the pitch loop (Alg.cs, Fcs.cs)
@@ -83,6 +83,7 @@ namespace KalsCoproc
         partial void RegisterWApply(); // The pages' widget writes from C#, TDHIDE / HDAPPLY / WAPPLYN + WApply.ShowHook (WApply.cs, KalsAddon.WApply.cs)
         partial void RegisterAscMeco(); // The ascent's AG4 manual MECO press + the backup 3 g limiter, ASCMECO / ASCMECOTAKE / ASCMECOSTATE (AscMeco.cs, KalsAddon.AscMeco.cs)
         partial void RegisterProx();   // PROX OPS: STKP, the target station-keeping (StationKeep.cs, KalsAddon.Prox.cs)
+        partial void RegisterRndz();   // ORBIT TGT: the relative state, the rendezvous plan and the RCS burn, RNDZNAV / RNDZSOLVE / RCSBURN / RCSBCYC / RCSBLEN (Rndz.cs, RcsBurn.cs, KalsAddon.Rndz.cs)
         partial void RegisterHudWin(); // The HUD window drawn by C#, HWREG / HWMODE / HWDRAW / HWSYNC / HWSHOW / HWSTATE (HudWin.cs, KalsAddon.HudWin.cs)
         partial void RegisterScreen(); // The game's real screen size, SCREEN (KalsAddon.Screen.cs; lib_screen.ks)
         partial void RegisterGuiScale(); // The GUI scale for a smaller screen, GUISCALE / GUINATIVE / GUISTATE (KalsAddon.GuiScale.cs, GuiScale.cs; lib_screen.ks)

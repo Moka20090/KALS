@@ -235,6 +235,7 @@ namespace KalsCoproc
             AsdOff("FBWOFF");
             O2dOff("FBWOFF");
             PxOff("FBWOFF");
+            rbC.Stop("FBWOFF");
             yjCmd = 0; yjPilot = 0; yjTrim = 0; yjT = -1E9;
             for (int i = 0; i < 2; i++) { fbCmd[i] = 0; fbPilot[i] = 0; fbTrim[i] = 0; fbT[i] = -1E9; }
             fxT = -1E9; fxPilot[0] = 0; fxPilot[1] = 0; fxPilot[2] = 0;
@@ -365,6 +366,7 @@ namespace KalsCoproc
             }
             else { fxPilot[0] = 0; fxPilot[1] = 0; fxPilot[2] = 0; }
             if (pxOn) PxTick(s, now);                   // STKP: the translation command (after FBWXOFF's zeroing)
+            else if (RbOn) RbTick(s, now);              // MNVR EXEC's RCS burn: the same
             bool yOn = now - yjT <= 0.5;
             bool pOn = now - fbT[0] <= 0.5, rOn = now - fbT[1] <= 0.5;   // each axis its own timeout
             if (!yOn) { yjPilot = 0; yjTrim = 0; }

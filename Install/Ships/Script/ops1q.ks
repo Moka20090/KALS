@@ -68,6 +68,8 @@
 //  The launch countdown (lib/lib_ascent_cd.ks) from T-30 s: the arms still out retracted (the count holds at T-30
 //  until they are in), T-10 the sparklers, T-6.6 the SSMEs 3-2-1 120 ms apart to 100 %, T-0 the SRBs' stage; 104 %
 //  from liftoff; MET from T-0. SET ASC_CD TO FALSE. before the run: no countdown (the crew stages).
+//  A launch into another vessel's plane (the launch box's TARGET, lib/lib_ascent_rndz.ks): the clock counts down to the window's
+//  liftoff and holds at T-30 only for what is not ready, and PEG's plane is turned onto the target's at liftoff; ops2q's ORBIT TGT flies the rendezvous.
 //  A 3EO IN STAGE 2 (FSSR 4.10.2's need test, this vehicle's numbers; in stage 1 the split-S): at the cutoff
 //  asc_3eo_go picks the ATO when the OMS on board covers the ATO plan's OMS-1 + OMS-2 (and the coast's apogee is above
 //  ASC_3EO_HA_MIN) or from VI ASC_3EO_VI_ATO, else the TAL from VI ASC_3EO_VI_TAL (the site nearest the plane; the OMS
@@ -143,6 +145,7 @@ RUNONCEPATH("0:/lib/lib_hudg.ks").   // the FD square, the guidance diamond, the
 RUNONCEPATH("0:/lib/lib_guistyle.ks").
 RUNONCEPATH("0:/lib/lib_far.ks").   // FAR control surfaces (asc_s1c_surf) when FAR is installed
 RUNONCEPATH("0:/lib/lib_ascent_gui.ks").
+RUNONCEPATH("0:/lib/lib_ascent_rndz.ks").   // the launch into another vessel's plane (the box's TARGET)
 RUNONCEPATH("0:/lib/lib_ascent_abr.ks").   // the abort marks' predictor
 RUNONCEPATH("0:/lib/lib_ascent_cnt.ks").   // the 2EO contingency (FSSR 4.9)
 RUNONCEPATH("0:/lib/lib_ascent_ard.ks").   // the ARD (the abort marks from the state)
@@ -573,6 +576,7 @@ IF DEFINED ASC_EO_DAP { SET asc["eo_dap"] TO ASC_EO_DAP. }
 SET asc["rtls_dap"] TO TRUE.
 IF DEFINED ASC_RTLS_DAP { SET asc["rtls_dap"] TO ASC_RTLS_DAP. }
 SET asc["relock"] TO FALSE.
+SET asc["rz_free"] TO FALSE.               // the steering is unlocked while the count waits for the launch window (asc_pad)
 SET asc["dap_log"] TO 0.
 SET asc["rpy_log"] TO 0.
 // the ascent DAP in C# (KalsAddon.AscDap.cs) flies liftoff to MECO in place of kOS's steering (SET ASC_DAP_CS TO
@@ -976,14 +980,18 @@ FUNCTION asc_pad {
   IF cdst["st"] = "OFF" {
     SET asc["kcmd"] TO ASC_K_STAGE1.
   } ELSE {
-    IF cdst["st"] = "HOLD" { SET cdst["hold_x"] TO asc_pad_hold(). }   // the searches hold the count at T-30
+    IF cdst["st"] = "HOLD" { SET cdst["hold_x"] TO asc_rz_hold(asc_pad_hold()). }   // the searches hold the count at T-30; the launch window's clock runs to it
     asc_cd_tick(cdst).
     IF cdst["t_mes"] > 0 AND NOT asc:HASKEY("mes_ev") {   // the first SSME started
       SET asc["mes_ev"] TO TRUE.
       asc_event(asc, "SSME START").
     }
     SET asc["kcmd"] TO cdst["k"].
-    SET asc["cd_txt"] TO cdst["txt"].
+    SET asc["cd_txt"] TO CHOOSE ASC_RZ_TXT IF cdst["st"] = "HOLD" AND ASC_RZ_TXT <> "" ELSE cdst["txt"].
+    IF (ASC_RZ_TXT <> "") <> asc["rz_free"] {   // the clock runs to the window's T-30: held down, the steering winds up and its reaction wheel empties the batteries
+      SET asc["rz_free"] TO NOT asc["rz_free"].
+      IF asc["rz_free"] { UNLOCK STEERING. } ELSE { LOCK STEERING TO asc_dir. }
+    }
     IF cdst["st"] = "RSLS" { RETURN asc_pad_rsls(cdst). }   // RSLS: the count stopped, the SSMEs shut down
   }
   SET asc_thr TO asc["kcmd"] / 100 * ASC_PL_TO_KSP.
@@ -1000,6 +1008,7 @@ FUNCTION asc_pad {
       SET asc["gl_n"] TO n.
     }
     SET asc["fr"] TO asc_frame_new(ut).
+    LOCAL rzx IS asc_rz_lift().               // the target's plane, when the launch goes into one
     SET asc["iyd"] TO asc_iyd(asc_sample(asc["fr"], ut)[1], ASC_TGT_INC, ASC_PLANE_DLNG).
     SET asc["ssme"] TO asc_eo_lift(cdst, asc_liquids()).
     SET asc["ssme0"] TO asc["ssme"]:COPY.     // the liftoff SSMEs (asc_oms_parts after a 3EO)
@@ -1011,6 +1020,7 @@ FUNCTION asc_pad {
       FOR cdl IN cdst["log"] { IF asc["log"] <> "" { LOG cdl TO asc["log"]. } }
       IF asc["log"] <> "" { LOG "#cd,liftoff," + (CHOOSE ROUND(ut - cdst["t_fire"], 3) IF cdst["t_fire"] > 0 ELSE -1) + "," + cdst["st"] TO asc["log"]. }
     }
+    IF rzx <> "" AND asc["log"] <> "" { LOG rzx TO asc["log"]. }
     FOR apl IN asc["ardp_log"] { IF asc["log"] <> "" { LOG apl TO asc["log"]. } }   // the pad search's lines
     IF asc:HASKEY("ssme_txt") { asc_note(asc, asc["ssme_txt"]). }   // the SSMEs' variant, found before the log opened
     IF ASC_O6_NOTE <> "" { asc_note(asc, ASC_O6_NOTE). }
@@ -4556,7 +4566,7 @@ FUNCTION asc_ard_pad_end {
 FUNCTION asc_pad_hold {
   LOCAL hx IS LIST().
   IF NOT asc["pg"] OR NOT ASC_ARD_ON OR asc["ardp_to"] { RETURN hx. }
-  IF asc["ardp_h0"] < 0 { SET asc["ardp_h0"] TO TIME:SECONDS. }
+  IF asc["ardp_h0"] < 0 OR ASC_RZ_TXT <> "" { SET asc["ardp_h0"] TO TIME:SECONDS. }   // not while the launch window is waited for: the searches have that time, and a warp to it would use this one up
   IF ASC_ETAL_ON { IF asc["etl"]:LENGTH = 0 { hx:ADD("TAL SEARCH"). } ELSE IF NOT asc["etl"]["done"] { hx:ADD("TAL SEARCH"). } }
   IF ASC_ARD_PAD_ON AND asc["ardp"] < 3 { hx:ADD("ABORT SEARCH"). }
   IF ASC_BGL_ON AND asc["bgl"]["ph"] = 1 { hx:ADD("BLUE/GREEN"). }

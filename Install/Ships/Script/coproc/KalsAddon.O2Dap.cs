@@ -20,7 +20,7 @@
 //         the mode 0 (ops2q at the cut) or the watchdog. An old DLL ignores the item.
 //     ADDONS:KALS:O2DAPCYC(LIST(stk, los)) -> LIST(on, mode, hold, act, e, ea, w, u, msg, fR, tR, au, tk, ticks, dtmax, why, ui, seeddrop, gm):
 //         stk TRUE = the stick is the DAP's (ops2q's INPUT PAGE, not typing; FALSE in INPUT RHC: the stick moves the
-//         cursor only and the DAP holds), los 0 = TRACK the Earth, 1 = the Sun. Returns the state as o2dTick leaves it
+//         cursor only and the DAP holds), los 0 = TRACK the Earth, 1 = the Sun, 2 = the target. Returns the state as o2dTick leaves it
 //         in kOS's lexicon (e, w deg / deg/s V(pitch, roll, yaw), u the jets), msg the event since the last call
 //         (cleared), fR / tR the reference now (world), au FBWAUTH, the ticks flown and the longest tick since the last
 //         call, why the DAP let go (when on is FALSE). The 19th item is the gimbal mode's state text (IDLE / ARMED / OFF / BACK: why).
@@ -196,7 +196,13 @@ namespace KalsCoproc
             Vector3 wl = v.angularVelocity;
             Vector3d w = (Vector3d)(F * new Vector3(wl.x, -wl.z, wl.y));
             Vector3d[] g = O2dGeo(v);
-            Vector3d los = o2dC.hold == "TRACK" ? (o2dLos == 0 ? -g[0] : Planetarium.fetch.Sun.position - v.CoMD) : Vector3d.zero;
+            Vector3d los = Vector3d.zero;
+            if (o2dC.hold == "TRACK")
+            {
+                if (o2dLos == 0) los = -g[0];
+                else if (o2dLos == 1) los = Planetarium.fetch.Sun.position - v.CoMD;
+                else if (!RzLos(v, out los)) o2dC.TrackLost(fv, tv, g);
+            }
             Vector3d stick = PxStickForDap(o2dStk, new Vector3d(fbPilot[0], fbPilot[1], yjPilot), now);   // STKP + STICK ARM = no stick
             o2dC.SwLost = SwQuery.Lost(v, "SW 01", "ORBIT");     // The vessel's own failure list, no kOS global
             Vector3d u = o2dC.Tick(g, sv, tv, fv, w, o2dAu, dt, stick, los);

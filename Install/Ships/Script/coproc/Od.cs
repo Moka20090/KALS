@@ -672,7 +672,8 @@ namespace KalsCoproc
             if (old != null && old != rel) DropImg(old);       // the label has the new one: the old texture and file go
         }
 
-        // O2VIEW(el, pl, st): st = LEXICON(rb, dt (the TIG / burn UT - now; <= 0 none), hi (o2SprHi), t (optional: the clock, s), bg (optional: s the orbiter bug is past el's anomaly))
+        // O2VIEW(el, pl, st): st = LEXICON(rb, dt (the TIG / burn UT - now; <= 0 none), hi (o2SprHi), t (optional: the clock, s), bg (optional: s the orbiter bug is past el's anomaly),
+        // word (optional: pl's caption, else PLAN), mta (optional: the true anomaly on pl of a marker: ORBIT TGT's target))
         // -> the new o2SprHi, or -1 (VError says why; kOS then draws the view itself and takes every slot as possibly on).
         public ScalarValue View(Lexicon elL, Lexicon plL, Lexicon st)
         {
@@ -748,6 +749,11 @@ namespace KalsCoproc
                 }
                 double bg = st.ContainsKey(new StringValue("bg")) ? D(G(st, "bg")) : 0;   // the bug's offset (s): FPLN STATE's burn end
                 var po = ViewTA(L, Norm360(el.argp + (bg > 0 && el.n > 0 ? TAafter(el, el.ta, bg) : el.ta) - L.argp), rb, lsc);
+                if (hp && st.ContainsKey(new StringValue("mta")))
+                {   // the target on its own orbit's latched line, as TIG's place on ours
+                    var pm = ViewXY(L, AtTA(P, Norm360(pl.argp + D(G(st, "mta")) - P.argp)), rb, lsc);
+                    Put(k, "gring", cx + pm[0], cy + pm[1]); k++;
+                }
                 Put(k, "tri", cx + po[0], cy + po[1]); k++;
                 string cap = "A <color=#a6f8a6>" + F((el.ra - rb) / 1000, 5, 1) + "</color>   P <color=#a6f8a6>"
                     + F((el.rp - rb) / 1000, 5, 1) + "</color> km";
@@ -755,7 +761,8 @@ namespace KalsCoproc
                 {
                     cap = "NOW  " + cap;
                     double plA = double.IsNaN(pl.cra) ? pl.ra : pl.cra, plP = double.IsNaN(pl.crp) ? pl.rp : pl.crp;   // One measure with BRN PLN's AFTER line
-                    Txt(k, "<color=#f0d840>PLAN</color> A <color=#a6f8a6>" + F((plA - rb) / 1000, 5, 1)
+                    string wd = st.ContainsKey(new StringValue("word")) ? S(G(st, "word")) : "PLAN";
+                    Txt(k, "<color=#f0d840>" + wd + "</color> A <color=#a6f8a6>" + F((plA - rb) / 1000, 5, 1)
                         + "</color>  P <color=#a6f8a6>" + F((plP - rb) / 1000, 5, 1) + "</color> km", cx, CapY(cy, vR, 1), "#3ce03c", 270);
                     k++;
                 }

@@ -165,6 +165,15 @@ namespace KalsCoproc
         public Vector3d RefF(Vector3d[] g) { return Out(Basis(rf, g), ref0); }
         public Vector3d RefT(Vector3d[] g) { return Out(Basis(rf, g), ref1); }
 
+        // TRACK's target is gone: the attitude now is held INRTL (kOS's o2dHold; ops2q's o2qDapCyc takes the hold over)
+        public void TrackLost(Vector3d f, Vector3d t, Vector3d[] g)
+        {
+            hold = "INRTL"; act = "HOLD"; msg = "TRACK TGT: TARGET LOST, HOLD INRTL";
+            if (rf != "INRTL") { rf = "INRTL"; bp = null; wf = Vector3d.zero; }
+            wt = Vector3d.zero;
+            RefSet(f, t, g);
+        }
+
         // ---- one tick (o2dTick): g, the orbiter's axes s, t, f (its control point's STAR / TOP / FORE), its turn rate w
         // (rad/s, VCRS sense), the authority au V(pitch, roll, yaw) deg/s2, dt s, the stick V(pitch, roll, yaw) -1..1, the
         // line of sight los (TRACK; zero = none) -> the jets V(pitch, roll, yaw) -1..1

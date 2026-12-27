@@ -142,7 +142,7 @@ namespace KalsCoproc
                 }
                 // ops2q's DAP / STKP left on by a revert from orbit (static state) would override this DAP for 100 ticks
                 try { O2dOff("ASCENT DAP ON"); } catch (Exception) { }
-                try { PxOff("ascent DAP on"); } catch (Exception) { }
+                try { PxOff("ascent DAP on"); rbC.Stop("ASCENT DAP"); } catch (Exception) { }
                 bool log = ((BooleanValue)l[2]).Value;
                 Quaternion F = v.ReferenceTransform.rotation * Quaternion.Euler(-90, 0, 0);
                 asdTgt = F; asdWff = new V3(0, 0, 0); asdEff = asdWff; asdAff = asdWff; asdTgtT = now;

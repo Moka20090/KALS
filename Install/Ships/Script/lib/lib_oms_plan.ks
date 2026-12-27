@@ -64,8 +64,9 @@ FUNCTION omsPlanAto {
 }
 
 // m/s: the OMS propellant the AJ10s can burn (one AJ10's CONSUMEDRESOURCES at the mixture ratio, as ops1q's
-// asc_burnable; the fuel cell's own tank is out of their reach) at ASC_OMS_ISP; 0 without an AJ10.
+// asc_burnable; the fuel cell's own tank is out of their reach) at ASC_OMS_ISP, or at isp s (then without the I-LOAD); 0 without an AJ10.
 FUNCTION omsDvOnBoard {
+  PARAMETER isp IS 0.
   LOCAL mo IS 0.
   FOR en IN SHIP:ENGINES {
     IF mo = 0 AND en:NAME:CONTAINS("AJ10") {
@@ -82,5 +83,5 @@ FUNCTION omsDvOnBoard {
     }
   }
   IF mo <= 0 OR mo >= SHIP:MASS { RETURN 0. }
-  RETURN ASC_OMS_ISP * CONSTANT:G0 * LN(SHIP:MASS / (SHIP:MASS - mo)).
+  RETURN (CHOOSE isp IF isp > 0 ELSE ASC_OMS_ISP) * CONSTANT:G0 * LN(SHIP:MASS / (SHIP:MASS - mo)).
 }

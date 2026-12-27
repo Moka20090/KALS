@@ -83,6 +83,7 @@ namespace KalsCoproc
             {
                 if (mode <= 0) { PxOff("PROXSET 0"); return ""; }
                 if (v == null) return "error no vessel";
+                if (RbOn) return "error not in an RCS burn";     // PxTick would run in RbTick's place
                 int cm = mode >= 3 ? 2 : (mode >= 2 ? 1 : 0);
                 if (pxOn) { pxC.CssMode = cm; pxIdle = 0; return ""; }              // already on: only the stick mode
                 SkV r, vel, wT; SkM B, Bd; string nm;

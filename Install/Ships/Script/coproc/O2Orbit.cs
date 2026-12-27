@@ -119,6 +119,7 @@ namespace KalsCoproc
             pg.Act("omnvr", 17, 8, "MNVR", dp);
             pg.Act("ostop", 17, 16, "STOP", dp);
             pg.Act("brn", 17, 24, "BRN PLN", true);
+            pg.Act("rndz", 17, 35, "ORBIT TGT", true);
             // o2qMsgRow(pg, 18)
             pg.Seg(18, 1, "MSG");
             for (int k = 0; k < i.msgTxt.Length; k++) pg.Read(18 + k, 8, i.msgTxt[k], i.msgCls[k]);

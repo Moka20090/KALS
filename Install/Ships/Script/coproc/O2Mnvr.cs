@@ -19,7 +19,7 @@ namespace KalsCoproc
         public double omsSel, guidSel, guidShow;   // o2Val["oms"], o2Val["guid"], the GUID word shown (T1109: PEG 7 while SW 02 holds the burn's PEG 4 / PEG 8 target task; o2qGuidShow)
         public bool omsOn;                         // NOT ro AND (a left or a right engine is available)
         public int[] omsDim = new int[0], gdim = new int[0];
-        public string[] gwhy = new string[] { "", "", "" };
+        public string[] gwhy = new string[] { "", "", "" }, omsWhy = new string[] { "", "", "", "" };
         public string burnTxt = "";                // row 3: the loaded burn's name (+ " (EDITED)"), or the last burn's tree after the cut
         public string[] srcNames = new string[0];  // the plan files (o2qSrcNames)
         public double massT;                       // SHIP:MASS (t)
@@ -62,7 +62,7 @@ namespace KalsCoproc
             o.met = D(l, "met"); o.now = D(l, "now"); o.tigMet = D(l, "tigMet"); o.tig = D(l, "tig");
             o.dv = DL(l, "dv"); o.tot = D(l, "tot");
             o.omsSel = D(l, "omsSel"); o.guidSel = D(l, "guidSel"); o.guidShow = l.ContainsKey(new StringValue("guidShow")) ? D(l, "guidShow") : o.guidSel; o.omsOn = B(l, "omsOn");
-            o.omsDim = IL(l, "omsDim"); o.gdim = IL(l, "gdim"); o.gwhy = SL(l, "gwhy");
+            o.omsDim = IL(l, "omsDim"); o.gdim = IL(l, "gdim"); o.gwhy = SL(l, "gwhy"); o.omsWhy = SL(l, "omsWhy");
             o.burnTxt = S(l, "burnTxt"); o.srcNames = SL(l, "srcNames"); o.massT = D(l, "massT"); o.typ = S(l, "typ");
             o.p8Ok = B(l, "p8Ok"); o.p8Aimt = D(l, "p8Aimt"); o.p8Miss = D(l, "p8Miss");
             o.tvr = D(l, "tvr"); o.dapOn = B(l, "dapOn"); o.attErr = D(l, "attErr"); if (o.attErr < -1e98) o.attErr = double.NaN;   // -1E99 = dashes
@@ -87,13 +87,14 @@ namespace KalsCoproc
             var pg = new O2Page();
             bool ld = i.ld, ro = i.ro, post = i.post, sh = i.sh, p4 = i.p4, p8 = i.p8;
             double tot = i.tot;
+            int dc = (int)Math.Round(i.omsSel) == 3 ? 2 : 1;      // an RCS burn is small: cm/s
             // o2qHead(pg, "2021/", "MNVR EXEC", 0)
             pg.Seg(0, 1, "2021/");
             pg.Seg(0, 18, "MNVR EXEC");
             pg.Read(0, 64, O2Fmt.Met(i.met));
             // row 1: OMS | TIG
             pg.Seg(1, 1, "OMS");
-            pg.Choice("oms", (int)Math.Round(i.omsSel), 1, new[] { It(8, "BOTH"), It(15, "L"), It(19, "R"), It(23, "RCS") }, i.omsOn, i.omsDim);
+            pg.Choice("oms", (int)Math.Round(i.omsSel), 1, new[] { It(8, "BOTH"), It(15, "L"), It(19, "R"), It(23, "RCS") }, i.omsOn, i.omsDim, i.omsWhy);
             pg.Seg(1, 42, "TIG");
             if (ld && !ro) pg.Num("tig", "T", 1, 49, O2Fmt.Met(i.tigMet));
             else if (sh) pg.Read(1, 49, O2Fmt.Met(i.tigMet));
@@ -135,11 +136,13 @@ namespace KalsCoproc
             for (int k = 0; k < 3; k++)
             {
                 pg.Seg(8 + k, 3, nm[k]);
-                if (ld && !ro && !p4 && !p8) pg.Num(id[k], "N", 8 + k, 8, O2Fmt.Sg(i.dv[k], 6, 1));
-                else if (sh) pg.Read(8 + k, 8, O2Fmt.Sg(i.dv[k], 6, 1));
+                if (ld && !ro && !p4 && !p8) pg.Num(id[k], "N", 8 + k, 8, O2Fmt.Sg(i.dv[k], 6, dc));
+                else if (sh) pg.Read(8 + k, 8, O2Fmt.Sg(i.dv[k], 6, dc));
                 else pg.Read(8 + k, 8, "  ----", "D");
             }
-            if (sh && tot > 0.01)
+            bool rcs = (int)Math.Round(i.omsSel) == 3;                         // the RCS burn: no turn, the attitude the DAP holds
+            if (rcs && sh) pg.Read(8, 44, "AS HELD (RCS)");
+            else if (sh && tot > 0.01)
             {
                 double pt = Math.Asin(Math.Max(-1, Math.Min(1, -i.dv[2] / tot))) * 180 / Math.PI;
                 double yw = Math.Atan2(i.dv[1], i.dv[0]) * 180 / Math.PI;
@@ -147,13 +150,13 @@ namespace KalsCoproc
                 pg.Seg(8, 51, "P"); pg.Read(8, 53, O2Fmt.F(pt, 5, 1));
                 pg.Seg(8, 60, "Y"); pg.Read(8, 62, O2Fmt.F(yw, 5, 1));
             }
-            pg.Act("mnvr", 9, 42, "MNVR", ld && !ro && i.dapOn && tot > 0.01);
+            pg.Act("mnvr", 9, 42, "MNVR", ld && !ro && i.dapOn && tot > 0.01 && !rcs);
             pg.Seg(9, 51, "ATT ERR");
-            if (!double.IsNaN(i.attErr)) pg.Read(9, 60, O2Fmt.F(i.attErr, 5, 1));
+            if (!double.IsNaN(i.attErr) && !rcs) pg.Read(9, 60, O2Fmt.F(i.attErr, 5, 1));
             else pg.Read(9, 60, "  -.-", "D");
             pg.Seg(10, 42, "TV ROLL");
-            if (ld && !ro) pg.Num("tvr", "N", 10, 50, O2Fmt.F(i.tvr, 5, 1));
-            else if (sh) pg.Read(10, 50, O2Fmt.F(i.tvr, 5, 1));
+            if (ld && !ro && !rcs) pg.Num("tvr", "N", 10, 50, O2Fmt.F(i.tvr, 5, 1));
+            else if (sh && !rcs) pg.Read(10, 50, O2Fmt.F(i.tvr, 5, 1));
             else pg.Read(10, 50, "  ---", "D");
             pg.Seg(10, 56, "deg");
             // row 11: PEG 4's targets / PEG 8's aim
@@ -181,10 +184,10 @@ namespace KalsCoproc
             // rows 12-15: the VGO block
             if (sh)
             {
-                pg.Seg(12, 1, "VGO"); pg.Seg(12, 8, "TOT"); pg.Read(12, 12, O2Fmt.F(i.gt, 5, 1)); pg.Seg(12, 18, "m/s");
+                pg.Seg(12, 1, "VGO"); pg.Seg(12, 8, "TOT"); pg.Read(12, 12, O2Fmt.F(i.gt, 5, dc)); pg.Seg(12, 18, "m/s");
                 pg.Seg(12, 42, i.burnt ? "TGO" : "TBRN"); pg.Read(12, 49, O2Fmt.Ms(i.tg));
                 string[] vn = { "VGX", "VGY", "VGZ" };
-                for (int k = 0; k < 3; k++) { pg.Seg(13 + k, 3, vn[k]); pg.Read(13 + k, 8, O2Fmt.Sv(i.gb[k], 5, 1)); }
+                for (int k = 0; k < 3; k++) { pg.Seg(13 + k, 3, vn[k]); pg.Read(13 + k, 8, O2Fmt.Sv(i.gb[k], 5, dc)); }
                 pg.Seg(13, 42, "HA"); pg.Seg(13, 49, "TGT"); pg.Read(13, 53, O2Fmt.F(i.raT, 5, 1));
                 pg.Seg(13, 59, "CUR"); pg.Read(13, 63, O2Fmt.F(i.raC, 5, 1)); pg.Seg(13, 69, "km");
                 pg.Seg(14, 42, "HP"); pg.Seg(14, 49, "TGT"); pg.Read(14, 53, O2Fmt.F(i.rpT, 5, 1));
@@ -208,6 +211,7 @@ namespace KalsCoproc
             pg.Act("exec", ar, 15, "EXEC", ld && !ro && i.armed);
             pg.Act("brn", ar, 23, "BRN PLN", true);
             pg.Act("tree", ar, 34, "FPLN TREE", true);
+            pg.Act("rndz", ar, 47, "ORBIT TGT", true);
             // o2qMsgRow(pg, ar + 1)
             pg.Seg(ar + 1, 1, "MSG");
             for (int k = 0; k < i.msgTxt.Length; k++) pg.Read(ar + 1 + k, 8, i.msgTxt[k], i.msgCls[k]);

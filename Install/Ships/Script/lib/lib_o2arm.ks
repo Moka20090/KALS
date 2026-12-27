@@ -465,6 +465,7 @@ FUNCTION pxTick {                            // the DLL's keep-alive + state, ev
 FUNCTION pxAct {                             // an "ax" item pressed (ENT): the word after the prefix
     PARAMETER n.
     IF n = "O" { IF PX_ON { pxOff("OFF"). } RETURN. }
+    IF (n = "S" OR n = "C") AND o2qSeq <> "" { o2aSay("NOT WHILE A BURN SEQUENCE RUNS", "Y"). RETURN. }   // as ORBIT TGT's STKP
     IF n = "S" { pxStkp(FALSE). RETURN. }
     IF n = "C" { pxStkp(TRUE). RETURN. }
     IF n = "N" { pxTrans(0). RETURN. }

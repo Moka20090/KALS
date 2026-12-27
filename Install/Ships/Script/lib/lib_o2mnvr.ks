@@ -74,15 +74,16 @@ FUNCTION o2qMnvrIn {
     LOCAL rpC IS 0.
     IF sh {
         LOCAL g IS CHOOSE o2qRes["peg"]["vgo"] IF post ELSE o2qVgo().
-        LOCAL gfr IS CHOOSE o2Lvlh(o2qRv(), SHIP:VELOCITY:ORBIT) IF (o2qSeq = "BURN" OR post) ELSE o2qFrameAt(o2qCentre()).
+        LOCAL gfr IS CHOOSE o2Lvlh(o2qRv(), SHIP:VELOCITY:ORBIT) IF (o2qBurning() OR post) ELSE o2qFrameAt(o2qCentre()).
         SET gb TO o2ToLvlh(g, gfr).
         SET gt TO CHOOSE o2pAlong(o2qB["peg"]) IF o2qSeq = "BURN" ELSE g:MAG.
         SET tg TO o2qTb(tot).
-        SET burnt TO o2qSeq = "BURN" OR post.
+        SET burnt TO o2qBurning() OR post.
         IF o2qSeq = "BURN" {
             LOCAL ti IS o2qThrust().
             SET tg TO o2pTgo(gt, ti[0] / SHIP:MASS, ti[1] * CONSTANT:G0).
         }
+        IF o2qSeq = "RBURN" { SET tg TO o2jTgo(). }
         IF post { SET tg TO 0. }
         LOCAL ea IS CHOOSE o2qRes["ea"] IF post ELSE (CHOOSE o2qB["ea"] IF ro ELSE o2qAfter(o2qCentre(), d)).
         LOCAL ec IS o2qEls().
@@ -99,8 +100,8 @@ FUNCTION o2qMnvrIn {
     FOR m IN o2qMsgs { mt:ADD(m[0]). mc:ADD(m[1]). }
     RETURN LEXICON("ld", ld, "ro", ro, "post", post, "sh", sh, "p4", p4, "p8", p8, "met", MISSIONTIME, "now", TIME:SECONDS,
         "tigMet", o2Val["tig"], "tig", CHOOSE o2qUtOf(o2Val["tig"]) IF sh ELSE 0, "dv", d, "tot", tot,
-        "omsSel", o2Val["oms"], "guidSel", o2Val["guid"], "guidShow", o2qGuidShow(), "omsOn", NOT ro AND (o2qOut[0] = "" OR o2qOut[1] = ""),
-        "omsDim", o2qOmsDim(), "gdim", gdim, "gwhy", gwhy, "burnTxt", burnTxt, "srcNames", srcNames, "massT", SHIP:MASS, "typ", typ,
+        "omsSel", o2Val["oms"], "guidSel", o2Val["guid"], "guidShow", o2qGuidShow(), "omsOn", NOT ro AND o2qOmsPick(),
+        "omsDim", o2qOmsDim(), "omsWhy", LIST("", "", "", o2jWhy()), "gdim", gdim, "gwhy", gwhy, "burnTxt", burnTxt, "srcNames", srcNames, "massT", SHIP:MASS, "typ", typ,
         "p8Ok", p8Ok, "p8Aimt", p8Aimt, "p8Miss", p8Miss, "tvr", o2Val["tvr"], "dapOn", o2qDapOn, "attErr", attErr,
         "c1", o2Val["c1"], "c2", o2Val["c2"], "ht", o2Val["ht"], "tht", o2Val["tht"], "p4NoSol", p4NoSol,
         "aiNext", aiNext, "p8NoSol", p8NoSol, "p8Why", p8Why, "p8NRes", p8NRes, "p8MissP", p8MissP,

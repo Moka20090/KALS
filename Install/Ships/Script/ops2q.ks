@@ -3,7 +3,8 @@
 //  Usage: RUN ops2q. The window: MNVR EXEC 2021/ (the burn: its source plan, TIG, the LVLH dV, the burn attitude, VGO,
 //  HA / HP, ARM / EXEC / CUT OFF), DEORB, ORBIT / PTG 2011/ (the orbit, the attitude, the orbit view), OMS/MPS, and
 //  BRN PLN 2023/ (off the page row: a CIRC / HA / HP / PLANE / DV burn at APO / PERI / AN / DN / a time, solved on the
-//  conic, LOAD -> MNVR). The cursor (black on amber): the arrows move it, + / - change its field by its STEP, ENT
+//  conic, LOAD -> MNVR). ORBIT TGT 2021/034/ (off the page row too, lib_o2rndz.ks): the rendezvous with another vessel, its
+//  burns planned n-body and handed to MNVR EXEC one by one. The cursor (black on amber): the arrows move it, + / - change its field by its STEP, ENT
 //  presses an action, TYPE opens a number pad (the keys 0-9 . - BKSP ENT CANCEL); INPUT RHC reads the same keys off
 //  the stick (W / S up / down, A / D left / right, E / Q + / -), Space = ENT, AG4 = TYPE.
 //  PDRS CONTROL: the 5th page button, the Canadarm's
@@ -46,12 +47,12 @@
 //  on the one engine, centred where it was, the attitude re-solved so its thrust lies along VGO; in the burn the thrust
 //  line steered onto VGO and the time guard re-based) or BOTH OMS OUT (red; the burn ends, the dV left shown on RCS TRIM:
 //  finish it with +X RCS by hand). MNVR EXEC's OMS selects BOTH / L / R (a single-engine burn: the other one shut down
-//  for it, relit after). OMS/RCS: OMS L / R (status, Pc, thrust, gimbal, tank %), the RCS pods F / L / R (QTY, jets, FAIL,
+//  for it, relit after) or RCS (a burn up to 10 m/s on the primary jets in the attitude held, lib_o2rcsb.ks). OMS/RCS: OMS L / R (status, Pc, thrust, gimbal, tank %), the RCS pods F / L / R (QTY, jets, FAIL,
 //  VERN), JET SEL PRI / VERN (the verniers emulated on the primaries), XFER (BAL / TGT / GO: the RCS propellant between the fuselage modules),
 //  CTRL FRM FWD / OMS, the Pc tapes (fill = actual, pointer = commanded, the bar red when failed) and the RCS CMD lamps (the DAP's jets).
 //  THE ORBIT DAP (lib_o2dap.ks; AUTO and CSS for on-orbit operations):
 //  at RUN SAS off, RCS on, AUTO holding INRTL on the attitude it has. ORBIT / PTG: HOLD INRTL / LVLH / TRACK (a body
-//  axis, +X nose, +Y right, +Z belly, on the Earth's centre or the Sun, at the typed OMICRON, the roll about the line of
+//  axis, +X nose, +Y right, +Z belly, on the Earth's centre, the Sun or the target, at the typed OMICRON, the roll about the line of
 //  sight) / FREE, each taking the attitude it has (TRACK: the one with omicron); the page's R / P / Y rows read CUR | MNVR (the
 //  typed MNVR target) | TGT (the DAP's own target, every mode) | ERR (the DAP's own error about its control axes) and
 //  MNVR (one turn at RATE, then held in the HOLD's frame), STOP (the attitude now held); DAP AUTO /
@@ -92,6 +93,8 @@ RUNONCEPATH("0:/lib/lib_o2line.ks").
 RUNONCEPATH("0:/lib/lib_o2dap.ks").
 RUNONCEPATH("0:/lib/lib_o2disp.ks").
 RUNONCEPATH("0:/lib/lib_o2dorb.ks").          // DEORB TGT's planner wiring, its data and its globe
+RUNONCEPATH("0:/lib/lib_o2rcsb.ks").          // MNVR EXEC's RCS burn (OMS = RCS)
+RUNONCEPATH("0:/lib/lib_o2rndz.ks").          // ORBIT TGT: the rendezvous
 RUNONCEPATH("0:/lib/lib_o2rcs.ks").           // OMS/RCS's pure parts
 RUNONCEPATH("0:/lib/lib_failui.ks").           // the FAILURES window (was lib_o2fail.ks)
 RUNONCEPATH("0:/lib/lib_o2ato.ks").           // the ATO / AOA TGT page's model
@@ -190,7 +193,7 @@ GLOBAL O2Q_IN_FILE IS "1:/o2q_in.txt".       // the input kept on the vessel's v
 GLOBAL o2qQuit IS FALSE.
 GLOBAL o2qArmed IS FALSE.
 GLOBAL O2Q_TAX IS LIST("+X", "-X", "+Y", "-Y", "+Z", "-Z").     // TRACK's body axis (a drop-down list)
-GLOBAL O2Q_TTG IS LIST("EARTH", "SUN").                      // TRACK's target
+GLOBAL O2Q_TTG IS LIST("EARTH", "SUN", "TGT").               // TRACK's target (TGT: ORBIT TGT's vessel)
 GLOBAL o2qAto IS LEXICON("on", FALSE, "ph", "DONE").   // the ATO / AOA hand-off: on, ho (ops1q's file), ph PRE / POST / DONE, cols, x, why, planned
 GLOBAL o2qNext IS "".                        // the program to run when this one ends (OPS3 -> ops3q)
 GLOBAL o2qOps3 IS FALSE.                     // the deorbit burn (or the AOA's OMS-2) is flown: the OPS3 item is on
@@ -359,6 +362,11 @@ FUNCTION o2qThrust {                         // LIST(the OMS engines' vacuum thr
 }
 FUNCTION o2qTb {                             // s: the burn's length for dv m/s on the OMS at the mass now
     PARAMETER dv.
+    IF o2jSel() AND ABS(dv) <= O2J_MAX { RETURN o2jTb(dv). }   // MNVR EXEC's OMS = RCS
+    RETURN o2qTbOms(dv).
+}
+FUNCTION o2qTbOms {
+    PARAMETER dv.
     LOCAL ti IS o2qThrust().
     LOCAL ve IS ti[1] * CONSTANT:G0.
     RETURN SHIP:MASS * ve * (1 - CONSTANT:E ^ (-ABS(dv) / ve)) / ti[0].
@@ -438,7 +446,9 @@ FUNCTION o2qLoadSrc {                        // MNVR EXEC takes source k: its TI
 FUNCTION o2qMnvrSet {                        // MNVR EXEC's burn: centred on ut (UT), LVLH dv LIST(x, y, z)
     PARAMETER nm, f, tag, ut, dv, ty IS "", nid IS -1, nb IS FALSE.
     LOCAL tot IS SQRT(dv[0] ^ 2 + dv[1] ^ 2 + dv[2] ^ 2).
+    o2jPick(tot, tag).                       // OMS or RCS
     LOCAL tb IS o2qTb(tot).
+    SET o2qTbK TO o2qKn(). SET o2qTbL TO tb.  // TIG below is for these engines already (o2qOmsWatch re-centres it on a change)
     SET o2qLoad TO LEXICON("src", nm, "file", f, "tag", tag, "ut", ut, "dv0", dv:COPY, "tb", tb, "d", LEXICON(),
         "tree", (CHOOSE o2flName(nid) IF nid >= 0 AND o2flLive(nid) ELSE "-"), "node", nid, "nb", nb, "type", CHOOSE ty IF ty <> "" ELSE o2qTypeOf(f)).   // the FPLN tree name (lib_o2fpln names it) and the burn's TYPE
     SET o2Val["tig"] TO o2qMetOf(ut - tb / 2).
@@ -550,6 +560,7 @@ FUNCTION o2qP8Has { RETURN o2qFbwHas("PEG8SOLVE"). }
 FUNCTION o2qP8Why {                          // "" = PEG 8 may be offered for the loaded burn, else the reason (ENT on the dim word says it)
     IF NOT o2qLoaded() { RETURN "PEG 8: NO BURN LOADED". }
     IF NOT o2qP8Has() { RETURN "PEG 8 NEEDS THE NEW KALSCOPROC". }
+    IF o2jSel() { RETURN "PEG 8: OMS BURNS ONLY". }
     RETURN o2p8Why(o2qLoad["node"]).
 }
 FUNCTION o2qP8Ok { RETURN o2qP8Why() = "". }
@@ -816,7 +827,7 @@ FUNCTION o2qLoadNode {                       // MNVR EXEC takes a tree burn
             }
         }
     }
-    o2qMnvrSet("FPLN " + o2flName(nid), "", "BRN PLN", CHOOSE nd["ep"] + nd["tb"] / 2 IF nd["src"] = "P" ELSE nd["ut"], nd["dv"]:COPY, nd["ty"], nid, nd["nb"]).   // our burn centred on Principia's midpoint
+    o2qMnvrSet("FPLN " + o2flName(nid), "", CHOOSE "RNDZ" IF nd["key"]:STARTSWITH("RZ") ELSE "BRN PLN", CHOOSE nd["ep"] + nd["tb"] / 2 IF nd["src"] = "P" ELSE nd["ut"], nd["dv"]:COPY, nd["ty"], nid, nd["nb"]).   // our burn centred on Principia's midpoint
     o2qSay(o2flName(nid) + " LOADED: ARM WHEN READY", "V").
 }
 
@@ -992,6 +1003,7 @@ FUNCTION o2qDefs {
     o2Def("dmd", "C", 0).                    // MODE: FULL / COARSE (not "dmode": the DAP's)
     o2Def("dpass", "N", 1, 1, 1, O2DB_PASSES, 1, 1, 0).   // T1020: the PASS X of N, selectable: + / - or TYPE (1 .. O2DB_PASSES, whole numbers)
     o2aDefs().                               // PDRS's fields
+    o2zDefs().                               // ORBIT TGT's
 }
 
 // ---- the pages: each builds o2qPg afresh (lib_o2ui), its columns as the previews'
@@ -1034,7 +1046,8 @@ FUNCTION o2qPgMnvr {
     // row 1: OMS | TIG
     o2Seg(pg, 1, 1, "OMS").
     o2Choice(pg, "oms", 1, LIST(LIST(8, "BOTH"), LIST(15, "L"), LIST(19, "R"), LIST(23, "RCS")),
-        NOT ro AND (o2qOut[0] = "" OR o2qOut[1] = ""), o2qOmsDim()).
+        NOT ro AND o2qOmsPick(), o2qOmsDim(), LIST("", "", "", o2jWhy())).
+    LOCAL dc IS CHOOSE 2 IF o2jSel() ELSE 1.  // an RCS burn is small: cm/s
     o2Seg(pg, 1, 42, "TIG").
     IF ld AND NOT ro { o2Num(pg, "tig", 1, 49, o2Met(o2Val["tig"])). }
     ELSE IF sh { o2Read(pg, 1, 49, o2Met(o2Val["tig"])). }
@@ -1078,28 +1091,30 @@ FUNCTION o2qPgMnvr {
     LOCAL id IS LIST("dvx", "dvy", "dvz").
     FROM { LOCAL i IS 0. } UNTIL i >= 3 STEP { SET i TO i + 1. } DO {
         o2Seg(pg, 8 + i, 3, nm[i]).
-        IF ld AND NOT ro AND NOT p4 AND NOT p8 { o2Num(pg, id[i], 8 + i, 8, o2Sg(o2Val[id[i]], 6, 1)). }
-        ELSE IF sh { o2Read(pg, 8 + i, 8, o2Sg(o2Val[id[i]], 6, 1)). }
+        IF ld AND NOT ro AND NOT p4 AND NOT p8 { o2Num(pg, id[i], 8 + i, 8, o2Sg(o2Val[id[i]], 6, dc)). }
+        ELSE IF sh { o2Read(pg, 8 + i, 8, o2Sg(o2Val[id[i]], 6, dc)). }
         ELSE { o2Read(pg, 8 + i, 8, "  ----", "D"). }
     }
     // the burn attitude: the dV's direction in LVLH, as R / P / Y (the nose along it, wings level)
     LOCAL d IS o2qDv().
-    IF sh AND tot > 0.01 {
+    LOCAL rj IS o2jSel().                    // the RCS burn: no turn, the attitude the DAP holds
+    IF rj AND sh { o2Read(pg, 8, 44, "AS HELD (RCS)"). }
+    ELSE IF sh AND tot > 0.01 {
         LOCAL pt IS ARCSIN(MAX(-1, MIN(1, -d[2] / tot))).
         LOCAL yw IS ARCTAN2(d[1], d[0]).
         o2Seg(pg, 8, 42, "R"). o2Read(pg, 8, 44, o2F(o2Val["tvr"], 5, 1)).   // The roll is TV ROLL (about the thrust line, ~ the nose)
         o2Seg(pg, 8, 51, "P"). o2Read(pg, 8, 53, o2F(pt, 5, 1)).
         o2Seg(pg, 8, 60, "Y"). o2Read(pg, 8, 62, o2F(yw, 5, 1)).
     }
-    o2Act(pg, "mnvr", 9, 42, "MNVR", ld AND NOT ro AND o2qDapOn AND tot > 0.01).
+    o2Act(pg, "mnvr", 9, 42, "MNVR", ld AND NOT ro AND o2qDapOn AND tot > 0.01 AND NOT rj).
     o2Seg(pg, 9, 51, "ATT ERR").
     IF o2qB:HASKEY("steer") AND ro { o2Read(pg, 9, 60, o2F(VANG(SHIP:FACING:FOREVECTOR, o2qAimV), 5, 1)). }
-    ELSE IF ld AND tot > 0.01 { o2Read(pg, 9, 60, o2F(VANG(o2qLine(o2qOms()), o2qVgo()), 5, 1)). }   // the thrust line off VGO
+    ELSE IF ld AND tot > 0.01 AND NOT rj { o2Read(pg, 9, 60, o2F(VANG(o2qLine(o2qOms()), o2qVgo()), 5, 1)). }   // the thrust line off VGO
     ELSE { o2Read(pg, 9, 60, "  -.-", "D"). }
     // row 10: TV ROLL: the roll about the thrust line from the local vertical at ignition, 180 = heads down (the real MNVR item)
     o2Seg(pg, 10, 42, "TV ROLL").
-    IF ld AND NOT ro { o2Num(pg, "tvr", 10, 50, o2F(o2Val["tvr"], 5, 1)). }
-    ELSE IF sh { o2Read(pg, 10, 50, o2F(o2Val["tvr"], 5, 1)). }
+    IF ld AND NOT ro AND NOT rj { o2Num(pg, "tvr", 10, 50, o2F(o2Val["tvr"], 5, 1)). }
+    ELSE IF sh AND NOT rj { o2Read(pg, 10, 50, o2F(o2Val["tvr"], 5, 1)). }
     ELSE { o2Read(pg, 10, 50, "  ---", "D"). }
     o2Seg(pg, 10, 56, "deg").
     // row 11: PEG 4's targets, one row (dim until GUID = PEG 4)
@@ -1125,21 +1140,22 @@ FUNCTION o2qPgMnvr {
         // VGO in LVLH (X forward along the motion, Y per O2_LH, Z down; the axes of the page's DVX / DVY / DVZ).
         // Before the ignition the frame is the one AT THE BURN'S CENTRE (the planned DV's own: the rows read DVX / DVY / DVZ); from the ignition and after the cut it is the orbiter's LVLH NOW (the burn's VGO is fixed in inertial space, it turns in LVLH as the orbit goes round).
         LOCAL g IS CHOOSE o2qRes["peg"]["vgo"] IF post ELSE o2qVgo().
-        LOCAL gfr IS CHOOSE o2Lvlh(o2qRv(), SHIP:VELOCITY:ORBIT) IF (o2qSeq = "BURN" OR post) ELSE o2qFrameAt(o2qCentre()).
+        LOCAL gfr IS CHOOSE o2Lvlh(o2qRv(), SHIP:VELOCITY:ORBIT) IF (o2qBurning() OR post) ELSE o2qFrameAt(o2qCentre()).
         LOCAL gb IS o2ToLvlh(g, gfr).    // LVLH LIST(X, Y, Z); row 16's RCS TRIM stays in body axes (o2qInBody)
         SET gt TO CHOOSE o2pAlong(o2qB["peg"]) IF o2qSeq = "BURN" ELSE g:MAG.
         LOCAL tg IS o2qTb(tot).
-        LOCAL burnt IS o2qSeq = "BURN" OR post.   // TGO once the burn runs (and after it), TBRN (the planned length) before it
+        LOCAL burnt IS o2qBurning() OR post.   // TGO once the burn runs (and after it), TBRN (the planned length) before it
         IF o2qSeq = "BURN" {
             LOCAL ti IS o2qThrust().
             SET tg TO o2pTgo(gt, ti[0] / SHIP:MASS, ti[1] * CONSTANT:G0).
         }
+        IF o2qSeq = "RBURN" { SET tg TO o2jTgo(). }
         IF post { SET tg TO 0. }
-        o2Seg(pg, 12, 1, "VGO"). o2Seg(pg, 12, 8, "TOT"). o2Read(pg, 12, 12, o2F(gt, 5, 1)). o2Seg(pg, 12, 18, "m/s").
+        o2Seg(pg, 12, 1, "VGO"). o2Seg(pg, 12, 8, "TOT"). o2Read(pg, 12, 12, o2F(gt, 5, dc)). o2Seg(pg, 12, 18, "m/s").
         o2Seg(pg, 12, 42, CHOOSE "TGO" IF burnt ELSE "TBRN"). o2Read(pg, 12, 49, o2Ms(tg)).
-        o2Seg(pg, 13, 3, "VGX"). o2Read(pg, 13, 8, o2Sv(gb[0], 5, 1)).
-        o2Seg(pg, 14, 3, "VGY"). o2Read(pg, 14, 8, o2Sv(gb[1], 5, 1)).
-        o2Seg(pg, 15, 3, "VGZ"). o2Read(pg, 15, 8, o2Sv(gb[2], 5, 1)).
+        o2Seg(pg, 13, 3, "VGX"). o2Read(pg, 13, 8, o2Sv(gb[0], 5, dc)).
+        o2Seg(pg, 14, 3, "VGY"). o2Read(pg, 14, 8, o2Sv(gb[1], 5, dc)).
+        o2Seg(pg, 15, 3, "VGZ"). o2Read(pg, 15, 8, o2Sv(gb[2], 5, dc)).
         LOCAL ea IS CHOOSE o2qRes["ea"] IF post ELSE (CHOOSE o2qB["ea"] IF ro ELSE o2qAfter(o2qCentre(), d)).
         LOCAL ec IS o2qEls().
         o2Seg(pg, 13, 42, "HA"). o2Seg(pg, 13, 49, "TGT"). o2Read(pg, 13, 53, o2F(o2qKm(ea["ra"]), 5, 1)).
@@ -1165,12 +1181,16 @@ FUNCTION o2qPgMnvr {
     o2Act(pg, "exec", ar, 15, "EXEC", ld AND NOT ro AND o2qArmed).
     o2Act(pg, "brn", ar, 23, "BRN PLN").
     o2Act(pg, "tree", ar, 34, "FPLN TREE", TRUE).
+    o2Act(pg, "rndz", ar, 47, "ORBIT TGT", TRUE).
     o2qMsgRow(pg, ar + 1).
     RETURN pg.
 }
 
-FUNCTION o2qOmsDim {                         // OMS's choices not available: RCS (by hand), BOTH and a failed engine
-    LOCAL dm IS LIST(3).
+FUNCTION o2qBurning { RETURN o2qSeq = "BURN" OR o2qSeq = "RBURN". }   // a burn is on: the OMS's or the RCS's
+FUNCTION o2qOmsPick { RETURN o2qOut[0] = "" OR o2qOut[1] = "" OR o2jWhy() = "". }   // the OMS row has something to pick
+FUNCTION o2qOmsDim {                         // OMS's choices not available: RCS for a burn it is not for (o2jWhy), BOTH and a failed engine
+    LOCAL dm IS LIST().
+    IF o2jWhy() <> "" { dm:ADD(3). }
     IF o2qOut[0] <> "" OR o2qOut[1] <> "" { dm:ADD(0). }
     IF o2qOut[0] <> "" { dm:ADD(1). }
     IF o2qOut[1] <> "" { dm:ADD(2). }
@@ -1231,6 +1251,7 @@ FUNCTION o2qPgOrbit {
     o2Act(pg, "omnvr", 17, 8, "MNVR", dp).
     o2Act(pg, "ostop", 17, 16, "STOP", dp).
     o2Act(pg, "brn", 17, 24, "BRN PLN").
+    o2Act(pg, "rndz", 17, 35, "ORBIT TGT").
     o2qMsgRow(pg, 18).
     RETURN pg.
 }
@@ -1943,6 +1964,7 @@ FUNCTION o2qPgBrn {
     }
     o2Act(pg, "bsolve", 15, 8, "SOLVE").
     o2Act(pg, "bsave", 15, 17, "SAVE " + CHAR(8594) + " FPLN", ok).
+    o2Act(pg, "rndz", 15, 47, "ORBIT TGT").
     o2Act(pg, "bload", 15, 33, "LOAD " + CHAR(8594) + " MNVR", ok AND o2flState = 0).   // a burn cannot be flown from a future state
     o2qMsgRow(pg, 16).
     RETURN pg.
@@ -2081,7 +2103,9 @@ FUNCTION o2qViewCs {                         // TRUE when KalsCoproc drew the vi
         } }
     }
     IF o2qVwCs < 0 { RETURN FALSE. }
-    LOCAL hi IS ADDONS:KALS:O2VIEW(el, pl, LEXICON("rb", SHIP:BODY:RADIUS, "dt", dt, "hi", o2SprHi, "t", TIME:SECONDS, "bg", o2qBug())).   // the clock for the re-latch spacing; the bug's offset
+    LOCAL st IS LEXICON("rb", SHIP:BODY:RADIUS, "dt", dt, "hi", o2SprHi, "t", TIME:SECONDS, "bg", o2qBug()).   // the clock for the re-latch spacing; the bug's offset
+    IF o2qPage = "RNDZ" AND pl:LENGTH > 0 { SET st["word"] TO "TGT". SET st["mta"] TO pl["ta"]. }   // the dashed orbit is the target's, with the target on it
+    LOCAL hi IS ADDONS:KALS:O2VIEW(el, pl, st).
     IF hi < 0 {
         SET o2qVwCs TO -1. SET o2SprHi TO o2Spr:LENGTH.   // any slot may be on: kOS's o2SprFrom looks at all of them
         kmSay("OPS2: KALSCOPROC'S ORBIT VIEW FAILED (" + ADDONS:KALS:O2VERROR + "); KOS DRAWS IT", "C").
@@ -2107,6 +2131,7 @@ FUNCTION o2qView {
     LOCAL tu IS 0.                           // the burn's UT (the TIG tick), 0 = none
     IF o2qPage = "BRN" { SET tu TO o2qBrnTick(). }
     ELSE IF o2qPage = "ORBIT" AND o2qLoaded() { SET tu TO o2qCentre(). }
+    ELSE IF o2qPage = "RNDZ" { SET tu TO o2zTigUt(). }
     IF o2qViewCs(el, pl, tu - TIME:SECONDS - sh) { RETURN. }
     LOCAL rb IS SHIP:BODY:RADIUS.
     IF TIME:SECONDS - o2qVw["t"] >= O2Q_VIEW_PATH_DT OR o2qVw["t"] > TIME:SECONDS OR o2qVw["pg"] <> o2qPage
@@ -2154,6 +2179,10 @@ FUNCTION o2qView {
         o2SprPut(k, "tick", cx + pt[0], cy + pt[1]). SET k TO k + 1.
         o2SprTxt(k, "TIG", cx + pt[0] * 1.18, cy + pt[1] * 1.18, "#c4ffc4", 40). SET k TO k + 1.
     }
+    IF o2qPage = "RNDZ" AND pl:LENGTH > 0 {  // the target on its orbit
+        LOCAL pm IS o2ViewXY(el, o2AtTA(pl, pl["ta"])[0], rb, sc).
+        o2SprPut(k, "gring", cx + pm[0], cy + pm[1]). SET k TO k + 1.
+    }
     LOCAL bg IS o2qBug().                    // FPLN STATE not 0: the bug is where that burn ENDS (the live vehicle at 0)
     LOCAL po IS o2ViewTA(el, CHOOSE o2TAafter(el, el["ta"], bg) IF bg > 0 AND el["n"] > 0 ELSE el["ta"], rb, sc).
     o2SprPut(k, "tri", cx + po[0], cy + po[1]). SET k TO k + 1.
@@ -2161,7 +2190,7 @@ FUNCTION o2qView {
         + o2F(o2qKm(el["rp"]), 5, 1) + "</color> km".
     IF pl:LENGTH > 0 {
         SET cap TO "NOW  " + cap.
-        o2SprTxt(k, "<color=#f0d840>PLAN</color> A <color=#a6f8a6>" + o2F(o2qKm(CHOOSE pl["cra"] IF pl:HASKEY("cra") ELSE pl["ra"]), 5, 1)   // cra / crp = BRN PLN's n-body AFTER apsides, one measure on both
+        o2SprTxt(k, "<color=#f0d840>" + (CHOOSE "TGT" IF o2qPage = "RNDZ" ELSE "PLAN") + "</color> A <color=#a6f8a6>" + o2F(o2qKm(CHOOSE pl["cra"] IF pl:HASKEY("cra") ELSE pl["ra"]), 5, 1)   // cra / crp = BRN PLN's n-body AFTER apsides, one measure on both
             + "</color>  P <color=#a6f8a6>" + o2F(o2qKm(CHOOSE pl["crp"] IF pl:HASKEY("crp") ELSE pl["rp"]), 5, 1) + "</color> km", cx, o2ViewCapY(cy, O2Q_VIEW_R, 1), "#3ce03c", 270).   // under the view's reach (was 50 + 290)
         SET k TO k + 1.
     }
@@ -2271,6 +2300,7 @@ FUNCTION o2qDdSay {                          // the MSG row while a drop-down li
 FUNCTION o2qSetVal {                         // a value changed
     PARAMETER id.
     o2qLogLine("SET " + id + " " + o2Val[id]).
+    IF id:STARTSWITH("z") { o2zSet(id). RETURN. }   // ORBIT TGT's
     IF o2aSet(id) { RETURN. }                // PDRS's values
     IF id = "src" { o2qLoadSrc(ROUND(o2Val["src"])). RETURN. }
     IF id = "apick" {                            // ATO / AOA / AUTO: the burn that follows re-planned (before OMS-1 it is the same OMS-1)
@@ -2316,6 +2346,12 @@ FUNCTION o2qSetVal {                         // a value changed
     IF LIST("bha", "bhp", "binc", "bdx", "bdy", "bdz"):CONTAINS(id) AND NOT o2qBrnTyped:CONTAINS(id) { o2qBrnTyped:ADD(id). }   // a typed target keeps its value
     IF id:STARTSWITH("b") { o2qBrnSolve(). }   // a BRN PLN input (WHEN, TIME / T+, a target, a DV; a TYPE edit's ENT, + / -, a list's pick): SOLVE again at once, the Kepler
                                              // solve (the n-body solve is the SOLVE button's; this drops a running one and its result)
+    IF id = "hold" AND O2Q_HOLDS[ROUND(o2Val["hold"])] = "FREE" AND o2jSeq() {   // the jets push off the c.g.: the burn needs the attitude held
+        SET o2Val["hold"] TO O2Q_HOLDS:INDEXOF(o2qDap["hold"]).
+        o2qSay("HOLD FREE: NOT IN AN RCS BURN", "Y").
+        RETURN.
+    }
+    IF id = "ttg" AND ROUND(o2Val["ttg"]) = 2 AND NOT HASTARGET { SET o2Val["ttg"] TO 0. o2qSay("TRACK TGT: NO TARGET (ORBIT TGT)", "Y"). RETURN. }
     IF id = "hold" OR ((id = "tax" OR id = "ttg" OR id = "tom") AND o2qDap["hold"] = "TRACK") { o2qDapHold(O2Q_HOLDS[ROUND(o2Val["hold"])]). }
     IF id = "hold" AND O2A_ON AND NOT ARM_HOLD_EXT { o2aHoldSet(o2qPdrsHold()). }   // The arm's hold follows ORBIT / PTG's (the DAP stands by, nothing pushed)
     IF id = "dmode" {
@@ -2354,7 +2390,7 @@ FUNCTION o2qTurnNeed {                       // LIST(s the burn MNVR needs from 
 }
 FUNCTION o2qMnvrWarn {                       // at ARM: the crew sees the MNVR time before EXEC (a TIG over O2Q_ALIGN_LEAD away needs none: the sequence warps first)
     LOCAL left IS o2qUtOf(o2Val["tig"]) - TIME:SECONDS.
-    IF left <= 0 OR left >= O2Q_ALIGN_LEAD { RETURN. }
+    IF left <= 0 OR left >= O2Q_ALIGN_LEAD OR o2jSel() { RETURN. }     // the RCS burn turns nowhere
     LOCAL tn IS o2qTurnNeed().
     o2qLogLine("MNVR TO BURN ATT: " + ROUND(tn[1], 1) + " DEG, " + ROUND(tn[2], 1) + " S AT THE BURN RATE, NEEDS " + ROUND(tn[0], 1) + " S, TIG IN " + ROUND(left, 1) + " S").
     IF left < MAX(O2Q_MIN_LEAD, tn[0]) { o2qSay("TIG TOO CLOSE: MNVR " + ROUND(tn[1]) + " DEG NEEDS " + ROUND(tn[0]) + " S", "Y"). }
@@ -2386,6 +2422,7 @@ FUNCTION o2qAct {                            // an action pressed (ENT)
     PARAMETER id.
     o2qLogLine("ACT " + id).
     IF o2aAct(id) { RETURN. }                // PDRS's items
+    IF o2zAct(id) { RETURN. }                // ORBIT TGT's items
     IF o2qFpAct(id) { RETURN. }              // the FPLN page's items, FPLN STATE, FPLN TREE
     IF id = "bsave" { o2qFpSave(). RETURN. }
     IF id = "arm" { o2qArm(). RETURN. }
@@ -2452,6 +2489,7 @@ FUNCTION o2qExec {                           // EXEC: the armed burn's sequence
     }
     IF o2qSeq <> "" { o2qSay("BURN SEQUENCE RUNNING", "Y"). RETURN. }
     IF NOT o2qArmed { o2qSay("NOT ARMED", "Y"). RETURN. }
+    IF o2jSel() { o2jExec(). RETURN. }       // the RCS burn (lib_o2rcsb.ks)
     IF o2qDvTot() < 0.05 { o2qSay("NO DV TO BURN", "Y"). RETURN. }
     IF o2qPeg4() AND NOT o2qGdLost() { IF o2qP4:LENGTH = 0 OR o2qP4["nosol"] { o2qSay("PEG 4: NO SOLUTION", "Y"). RETURN. } }   // T1122: SW 02 holds the guidance: o2qSeqStart flies PEG 7 (o2qP4Fall)
     LOCAL ig IS o2qUtOf(o2Val["tig"]).
@@ -2480,6 +2518,7 @@ FUNCTION o2qExec {                           // EXEC: the armed burn's sequence
 
 FUNCTION o2qCut {                            // CUT OFF: ends the burn; before TIG, stops the sequence
     IF o2qSeq = "" { o2qSay("NO BURN IN PROGRESS", "Y"). RETURN. }
+    IF o2jSeq() { o2jCut(). RETURN. }
     IF o2qSeq = "BURN" OR (o2qSeq = "SETTLE" AND o2qB["lit"]) { SET o2qB["cutreq"] TO TRUE. RETURN. }
     o2qSeqStop().
     o2qSay("SEQUENCE STOPPED BEFORE TIG", "Y").
@@ -2671,10 +2710,11 @@ FUNCTION o2qWarpGuard {                      // a warp toward a loaded burn step
     IF rate <= 4.5 { RETURN. }                               // 1x .. the physics warp: the lead is long enough
     LOCAL tti IS o2qUtOf(o2Val["tig"]) - TIME:SECONDS.
     IF tti < 0 { RETURN. }                                   // TIG gone: nothing to guard
-    IF tti > O2Q_GUARD_LEAD + rate * O2Q_GUARD_REACT { RETURN. }
+    LOCAL gl IS CHOOSE O2J_GUARD IF o2jSel() ELSE O2Q_GUARD_LEAD.
+    IF tti > gl + rate * O2Q_GUARD_REACT { RETURN. }
     IF KUNIVERSE:TIMEWARP:MODE = "RAILS" AND KUNIVERSE:TIMEWARP:WARP > 0 { SET KUNIVERSE:TIMEWARP:WARP TO KUNIVERSE:TIMEWARP:WARP - 1. }
     ELSE { KUNIVERSE:TIMEWARP:CANCELWARP(). }
-    o2qLogLine("WARP GUARD: x" + ROUND(rate) + " stepped down (index now " + KUNIVERSE:TIMEWARP:WARP + "), TIG in " + ROUND(tti) + " s (lead " + O2Q_GUARD_LEAD + " s + " + O2Q_GUARD_REACT + " s of the rate)").
+    o2qLogLine("WARP GUARD: x" + ROUND(rate) + " stepped down (index now " + KUNIVERSE:TIMEWARP:WARP + "), TIG in " + ROUND(tti) + " s (lead " + gl + " s + " + O2Q_GUARD_REACT + " s of the rate)").
     IF TIME:SECONDS - o2qGuardT >= 8 {
         SET o2qGuardT TO TIME:SECONDS.
         o2qSay("WARP DOWN FOR TIG" + o2Cd(tti), "Y").
@@ -2873,6 +2913,7 @@ FUNCTION o2qAimErr { RETURN VANG(SHIP:FACING:FOREVECTOR, o2qAimV). }
 
 FUNCTION o2qSeqTick {                        // the main loop's step of the sequence (the burn itself is the trigger's)
     IF o2qSeq = "" { RETURN. }
+    IF o2jSeq() { o2jTick(). RETURN. }
     LOCAL now IS TIME:SECONDS.
     LOCAL tti IS o2qB["ig"] - now.
     IF o2qB["rails"] { o2qRailsPoll(). }
@@ -3154,6 +3195,7 @@ FUNCTION o2qBurnTick {
 }
 
 FUNCTION o2qSafe {                           // the controls back: throttle 0, the forward point, the DAP holding INRTL
+    IF o2jSeq() { RETURN. }                  // an RCS burn took none of them: the DAP goes on with its hold
     SET o2qThr TO 0.                         // (without it: RCS off, SAS on)
     SET SHIP:CONTROL:PILOTMAINTHROTTLE TO 0.
     UNLOCK THROTTLE.
@@ -3218,14 +3260,16 @@ FUNCTION o2qSeqEnd {                         // after the burn: safe, the residu
     SET o2qRes TO LEXICON("peg", pg, "why", why, "tree", o2qB["tree"], "type", o2qB["type"], "ea", o2qB["ea"]).   // the page shows the finished burn read only
     SET o2qSeq TO "".
     SET o2qLoad TO LEXICON().
-    IF why = "CUT" { o2qSay("CUTOFF: " + o2F(dn, 1, 1) + " M/S, VGO LEFT " + o2F(lf, 1, 2), "V"). }
+    IF why = "CUT" { o2qSay("CUTOFF: " + o2F(dn, 1, CHOOSE 2 IF o2jSel() ELSE 1) + " M/S, VGO LEFT " + o2F(lf, 1, 2), "V"). }
     ELSE IF why = "CREW" { o2qSay("CUT OFF BY CREW: VGO LEFT " + o2F(lf, 1, 1) + " M/S", "Y"). }
+    ELSE IF why = "DAP" { o2qSay("NO ATT HOLD: RCS BURN STOPPED, VGO LEFT " + o2F(lf, 1, 2) + " M/S", "R"). }
     ELSE IF why = "THRUST" { o2qSay("THRUST LOST: VGO LEFT " + o2F(lf, 1, 1) + " M/S", "R"). }
     ELSE IF why = "OMS" { o2qSay("BOTH OMS OUT: " + o2F(lf, 1, 1) + " M/S LEFT (RCS +X BY HAND)", "R"). }
     ELSE { o2qSay("TIME GUARD CUTOFF: VGO LEFT " + o2F(lf, 1, 1) + " M/S", "Y"). }
     LOCAL tg IS o2qB["tag"].
     LOCAL rw IS CHOOSE o2qB["d"]["runway"] IF o2qB["d"]:HASKEY("runway") ELSE "none".
     IF tg = "ATO OMS-1" { o2qAtoNext(). }
+    IF tg = "RNDZ" { o2zFlown(o2qB["type"], dn, pg["tot"]). }   // the rendezvous goes on to its next burn
     IF tg = "ATO OMS-2" OR tg = "AOA OMS-2" { o2qAtoEnd(). }
     IF o2qOps3Rule(tg, o2qB["dv"][0], rw) { SET o2qOps3 TO TRUE. }   // the deorbit burn (a deorbit or the AOA's OMS-2)
     o2qReadSrc().
@@ -3521,6 +3565,7 @@ FUNCTION o2qCtrlPress {
 }
 
 // ---- the OMS RM: ONE entry for every OMS failure, outside or our own
+FUNCTION o2qKn { RETURN CHOOSE "RCS" IF o2jSel() ELSE o2qKNames(o2qOmsK()). }   // what the page's burn flies on
 FUNCTION o2qKNames {                         // engines k as their letters: "L R", "L", "NONE"
     PARAMETER ks.
     LOCAL t IS "".
@@ -3590,7 +3635,7 @@ FUNCTION o2qOmsLive {                        // the burn is lit and its trigger 
 // script lets go by itself after 3 s); OMSHOLDOFF at the program's exit. No KalsCoproc / no OMSHOLD: as before (no kOS fallback).
 GLOBAL o2qHoldOk IS -1.                      // ADDONS:KALS:OMSHOLD there (1) or not (0); -1 unchecked
 FUNCTION o2qHoldUp {                         // the burn owns the OMS: ARMed, a sequence (EXEC .. the cut), or the burn on
-    RETURN o2qArmed OR o2qSeq <> "" OR o2qBurnOn.
+    RETURN o2qBurnOn OR ((o2qArmed OR o2qSeq <> "") AND NOT o2jSel()).   // an RCS burn leaves the OMS inert
 }
 FUNCTION o2qHold {
     IF o2qQuit OR o2qHoldOk = 0 { RETURN. }
@@ -3624,7 +3669,7 @@ FUNCTION o2qOmsFail {
     flNote("OMS 01", nm, "", "P", why).      // the FAILURES window lists it (a no-op inside its own FAIL / row / RAND: flFire recorded that one)
     LOCAL en IS o2qOmsEng(k).
     IF o2qIsEng(en) AND en:IGNITION { en:SHUTDOWN(). }
-    LOCAL inSeq IS o2qSeq <> "" AND o2qB:HASKEY("ek").
+    LOCAL inSeq IS o2qSeq <> "" AND o2qB:HASKEY("ek") AND NOT o2jSeq().   // an RCS burn flies on
     IF inSeq AND o2qB["ek"]:CONTAINS(k) {    // out of the burn's lists (the engines by k: no dead part touched)
         LOCAL ks IS LIST(). LOCAL ne IS LIST().
         FROM { LOCAL i IS 0. } UNTIL i >= o2qB["ek"]:LENGTH STEP { SET i TO i + 1. } DO {
@@ -3633,7 +3678,7 @@ FUNCTION o2qOmsFail {
         SET o2qB["ek"] TO ks.
         SET o2qB["eng"] TO ne.
     }
-    o2qOmsSelFix().
+    IF NOT o2jSel() { o2qOmsSelFix(). }       // (an RCS burn stays one)
     o2qOmsSave().
     o2qSay(nm + " OMS FAIL", "R").           // the failure first, its consequence above it
     LOCAL met IS MISSIONTIME.
@@ -3708,7 +3753,7 @@ FUNCTION o2qOmsWatch {                       // the main loop's RM, each cycle: 
     fuiTick(MISSIONTIME, o2qFailTigNow(), FALSE, NOT live).   // the window's keys, redraw and save; its schedule (MET / TIG rows) off the burn (the trigger owns it in the burn)
     // a loaded burn (no sequence) kept centred when its engines change (a failure, MNVR EXEC's OMS): the TIG moved by
     // half the change of its length
-    LOCAL kn IS o2qKNames(o2qOmsK()).
+    LOCAL kn IS o2qKn().
     IF o2qSeq = "" AND o2qLoaded() AND kn <> "NONE" {
         LOCAL tb IS o2qTb(o2qDvTot()).
         IF kn <> o2qTbK AND o2qTbK <> "" AND o2qTbK <> "NONE" {
@@ -3774,6 +3819,7 @@ FUNCTION o2qDapStart {                       // at RUN: AUTO, INRTL on the attit
             o2qLogLine("COOKED HOLD released (T726): the orbiter is " + ROUND(VANG(SHIP:FACING:FOREVECTOR, ASC_O2_DIR:FOREVECTOR), 2) + " deg from the attitude ops1q held at its end, " + ROUND(TIME:SECONDS - ASC_O2_HOLD_T, 1) + " s ago").
             IF DEFINED STEER_UNLOCKS { FOR u IN STEER_UNLOCKS { IF NOT u:ISDEAD { u:CALL(). } } }   // ops1q's own lock (a lock is released only from the file that made it; ops1q is still running when the crew path RUNPATHs ops2q)
             UNLOCK STEERING.                         // the steering manager off (this file has a LOCK STEERING, so this one disables it; ops1q already ended = the SAIL job path)
+            WAIT 0. WAIT 0.                          // its last command leaves the DLL's stick readback first (ops1q's hold flies on meanwhile): read as the pilot's it began the DAP in CSS (RHC OUT OF DETENT)
             SET ASC_O2_HOLD TO FALSE.
         }
     }
@@ -3862,20 +3908,33 @@ FUNCTION o2qDapStandby {                     // the DAP lets go (the burn's kOS 
     LOCAL ok IS ADDONS:KALS:FBWOFF().
     o2qLogLine("DAP STANDBY: " + why).
 }
+FUNCTION o2qTrkLos {                         // TRACK's line of sight now
+    LOCAL k IS ROUND(o2Val["ttg"]).
+    IF k = 1 { RETURN SUN:POSITION. }
+    IF k = 2 AND HASTARGET { RETURN TARGET:POSITION. }
+    RETURN -o2qRv().
+}
 FUNCTION o2qDapHold {                        // HOLD md on the attitude now (TRACK: the page's axis and target)
     PARAMETER md.
     LOCAL fc IS SHIP:FACING.
+    IF md = "TRACK" AND ROUND(o2Val["ttg"]) = 2 AND NOT HASTARGET {
+        o2qSay("TRACK TGT: NO TARGET (ORBIT TGT)", "Y").
+        SET o2Val["hold"] TO O2Q_HOLDS:INDEXOF(o2qDap["hold"]).
+        RETURN.
+    }
     IF md = "TRACK" {
         LOCAL rf IS SHIP:ROOTPART:FACING.    // the body axis on the root's (the nose's) axes: X fore, Y star, Z down
         LOCAL k IS ROUND(o2Val["tax"]).
         LOCAL aw IS LIST(rf:FOREVECTOR, -rf:FOREVECTOR, rf:STARVECTOR, -rf:STARVECTOR, -rf:TOPVECTOR, rf:TOPVECTOR)[k].
         LOCAL pw IS LIST(rf:STARVECTOR, rf:STARVECTOR, -rf:TOPVECTOR, -rf:TOPVECTOR, rf:FOREVECTOR, rf:FOREVECTOR)[k].   // omicron's second axis
         LOCAL g IS o2qGeo().
-        LOCAL toEarth IS ROUND(o2Val["ttg"]) = 0.
+        LOCAL los IS o2qTrkLos().
+        LOCAL upv IS LIST(g[1], g[3], g[0])[ROUND(o2Val["ttg"])].
+        IF ROUND(o2Val["ttg"]) = 2 AND ABS(VDOT(los:NORMALIZED, g[0]:NORMALIZED)) > 0.94 { SET upv TO g[1]. }   // the target straight above / below: the velocity
         LOCAL axc IS V(VDOT(aw, fc:STARVECTOR), VDOT(aw, fc:TOPVECTOR), VDOT(aw, fc:FOREVECTOR)).
         LOCAL pwc IS V(VDOT(pw, fc:STARVECTOR), VDOT(pw, fc:TOPVECTOR), VDOT(pw, fc:FOREVECTOR)).
-        // the reference starts on the line of sight at the typed omicron (zero: the velocity / the spin axis up)
-        LOCAL rr IS o2dTrackRef(axc, pwc, CHOOSE -o2qRv() IF toEarth ELSE SUN:POSITION, CHOOSE g[1] IF toEarth ELSE g[3], o2Val["tom"]).
+        // the reference starts on the line of sight at the typed omicron (zero: the velocity / the spin axis / away from the Earth for a target up)
+        LOCAL rr IS o2dTrackRef(axc, pwc, los, upv, o2Val["tom"]).
         LOCAL wasCss IS o2qDap["mode"] = "CSS".
         o2dTrack(o2qDap, axc, fc:FOREVECTOR, fc:TOPVECTOR, g, rr).
         IF wasCss { SET o2Val["dmode"] TO 0. o2qLogLine("DAP TRACK: AUTO (CSS and TRACK never both)"). }   // lib_o2dap's msg says it
@@ -3883,7 +3942,7 @@ FUNCTION o2qDapHold {                        // HOLD md on the attitude now (TRA
     SET o2Val["hold"] TO O2Q_HOLDS:INDEXOF(md).
     o2qDapPush().
     o2qLogLine("DAP HOLD " + md + (CHOOSE " " + LIST("+X", "-X", "+Y", "-Y", "+Z", "-Z")[ROUND(o2Val["tax"])] + " TO "
-        + LIST("EARTH", "SUN")[ROUND(o2Val["ttg"])] + " OMICRON " + o2Val["tom"] IF md = "TRACK" ELSE "")).
+        + O2Q_TTG[ROUND(o2Val["ttg"])] + " OMICRON " + o2Val["tom"] IF md = "TRACK" ELSE "")).
 }
 FUNCTION o2qDapAct {                         // MNVR (ORBIT / PTG's TGT, MNVR EXEC's burn attitude), STOP
     PARAMETER id.
@@ -4043,13 +4102,14 @@ FUNCTION o2qDapTick {                        // one cycle of the DAP: its comman
     }
     IF NOT o2qDapCs {                        // kOS flies it (a KalsCoproc without O2DAPSET, or the C# one failed)
     IF KUNIVERSE:TIMEWARP:MODE = "RAILS" AND KUNIVERSE:TIMEWARP:RATE > 1 { SET o2qDapT TO -1. RETURN. }   // on rails nothing flies
+    IF o2qDap["hold"] = "TRACK" AND ROUND(o2Val["ttg"]) = 2 AND NOT HASTARGET { o2qDapHold("INRTL"). o2qSay("TRACK TGT: TARGET LOST, HOLD INRTL", "Y"). }   // as the C# DAP's
     LOCAL dt IS CHOOSE 0 IF o2qDapT < 0 OR now - o2qDapT > 2 ELSE now - o2qDapT.
     SET o2qDapT TO now.
     SET o2qDapDt TO MAX(o2qDapDt, dt).
     IF now - o2qDapAuT > 1 { LOCAL au IS ADDONS:KALS:FBWAUTH(). SET o2qDapAu TO V(au[0], au[1], au[2]). SET o2qDapAuT TO now. }
     LOCAL sk IS CHOOSE o2qStick() IF o2qInEff() = "PAGE" AND NOT o2Typ AND o2qStickOk() ELSE V(0, 0, 0).   // INPUT RHC: the stick is the page's
     LOCAL los IS V(0, 0, 0).
-    IF o2qDap["hold"] = "TRACK" { SET los TO CHOOSE -o2qRv() IF ROUND(o2Val["ttg"]) = 0 ELSE SUN:POSITION. }
+    IF o2qDap["hold"] = "TRACK" { SET los TO o2qTrkLos(). }
     SET u TO o2dTick(o2qDap, o2qGeo(), fc:STARVECTOR, fc:TOPVECTOR, fc:FOREVECTOR, SHIP:ANGULARVEL, o2qDapAu, dt, sk, los).
     ADDONS:KALS:FBW3(u:X, u:Y, u:Z).
     }
@@ -4430,6 +4490,7 @@ FUNCTION o2qBuild {
     IF o2qPage = "PDRS" { RETURN o2qPgPdrs(). }
     IF o2qPage = "DEORB" { RETURN o2qPgDeorb(). }
     IF o2qPage = "FPLN" { RETURN o2qPgFpln(). }
+    IF o2qPage = "RNDZ" { RETURN o2zPg(). }
     RETURN o2qPgBrn().
 }
 
@@ -4469,7 +4530,7 @@ FUNCTION o2qOrbitBuild {                     // page 2: the ORBIT / PTG page. C#
 FUNCTION o2qDraw {
     LOCAL nav IS LIST("MNVR", CHOOSE "ATO" IF o2qPage = "ATO" ELSE "DEORB", "ORBIT", "OMS", "PDRS"):INDEXOF(o2qPage).
     o2NavSet(1, CHOOSE "ATO / AOA" IF o2qAtoShown() ELSE "DEORB").
-    LOCAL ttl IS LEXICON("ATO", "ATO / AOA TGT", "MNVR", "MNVR EXEC", "DEORB", "DEORB TGT", "ORBIT", "ORBIT / PTG", "OMS", "OMS/RCS", "PDRS", "PDRS CONTROL", "BRN", "BRN PLN", "FPLN", "FPLN TREE").
+    LOCAL ttl IS LEXICON("ATO", "ATO / AOA TGT", "MNVR", "MNVR EXEC", "DEORB", "DEORB TGT", "ORBIT", "ORBIT / PTG", "OMS", "OMS/RCS", "PDRS", "PDRS CONTROL", "BRN", "BRN PLN", "FPLN", "FPLN TREE", "RNDZ", "ORBIT TGT").
     LOCAL gdp IS gpcDisp(gpcPageDisp(o2qPage)).      // The page's GPC: FROZEN = the last picture stays, X = the page blank under the big X (the keys and the title row stay)
     IF gdp = "FROZEN" { RETURN. }
     IF gdp = "X" {
@@ -4484,14 +4545,15 @@ FUNCTION o2qDraw {
     LOCAL pdrs IS o2qPage = "PDRS".           // the pad's CUT OFF slot is split in two (EE CAM + STOP) on this page
     LOCAL csOk IS o2CsOk(pdrs).                  // an older KalsCoproc has no drop-down list in its draw: kOS draws while one is open and one frame after
     LOCAL csDone IS FALSE.
-    IF csOk { SET csDone TO o2CsDraw(o2qPg, ttl[o2qPage], nav, gm, o2Typ, o2StepTxt(o2qPg), o2qArmed, o2qSeq <> "", CHOOSE o2aCamOn() IF pdrs ELSE o2qSeq = "BURN", pdrs). }
+    IF csOk { SET csDone TO o2CsDraw(o2qPg, ttl[o2qPage], nav, gm, o2Typ, o2StepTxt(o2qPg), o2qArmed, o2qSeq <> "", CHOOSE o2aCamOn() IF pdrs ELSE o2qBurning(), pdrs). }
     IF NOT csDone {
         LOCAL rr IS o2Render(o2qPg).         // kOS draws (KalsCoproc without O2DRAW, or it failed)
         o2DispPage(ttl[o2qPage], nav, rr).
-        o2DispGrid(gm, o2Typ, o2StepTxt(o2qPg), o2qArmed, o2qSeq <> "", CHOOSE o2aCamOn() IF pdrs ELSE o2qSeq = "BURN", pdrs).
+        o2DispGrid(gm, o2Typ, o2StepTxt(o2qPg), o2qArmed, o2qSeq <> "", CHOOSE o2aCamOn() IF pdrs ELSE o2qBurning(), pdrs).
     }
     IF o2qPage = "ORBIT" { o2qView(o2qLoadedConic()). }
     ELSE IF o2qPage = "BRN" { o2qView(CHOOSE o2qBrn["el"] IF o2qBrn["ok"] ELSE LEXICON()). }
+    ELSE IF o2qPage = "RNDZ" { o2zView(). }  // the target's orbit, or the relative motion
     ELSE IF o2qPage = "MNVR" { o2SprFrom(o2qDvBar()). }
     ELSE IF o2qPage = "OMS" { o2SprFrom(o2qOmsGfx()). }
     ELSE IF o2qPage = "DEORB" { o2qDbDraw(). }   // the globe (C# O2GLB, else the dots)
@@ -4549,6 +4611,7 @@ IF o2qSrcArg <> "" {
     }
 }
 o2qRerunLoad().
+o2zInit().                                  // ORBIT TGT: the rendezvous this vessel is on (1:/o2q_rndz.json)
 o2qAtoInit().                               // ops1q's hand-off: the ATO / AOA page opens first (before OMS-1)
 o2qHoLog().                                 // The hand-off lines (log only)
 IF o2qPageArg = "DEORB" AND NOT o2qAtoShown() { SET o2qPage TO "DEORB". o2qLogLine("PAGE DEORB (RUN DEORBIT_PLAN)"). }
@@ -4562,7 +4625,7 @@ GLOBAL o2qCwDap IS LEXICON().
 GLOBAL o2qCwGd IS LEXICON().
 FUNCTION o2qCwChk {
     PARAMETER ut.
-    cwDapApply(o2qCwDap, ut, o2qDapOn, o2qDap["act"], o2qDap["ea"], o2qDap["db"], o2qSeq <> "" AND o2qB:HASKEY("lit") AND o2qB["lit"]).
+    cwDapApply(o2qCwDap, ut, o2qDapOn, o2qDap["act"], o2qDap["ea"], o2qDap["db"], o2qSeq <> "" AND o2qB:HASKEY("lit") AND o2qB["lit"] AND NOT o2jSeq()).   // an RCS burn keeps the page's deadband: judged by that
     cwOrbGuid(o2qCwGd, ut, o2qSeq, o2qSeq <> "" AND o2qB:HASKEY("lit") AND o2qB["lit"], CHOOSE o2qB["ig"] IF o2qSeq <> "" AND o2qB:HASKEY("ig") ELSE ut).
     cwRcsApply(o2qRcsRead()).
     LOCAL fu IS -1. LOCAL ox IS -1.
@@ -4620,6 +4683,7 @@ UNTIL o2qQuit {
     o2qPvTick().    // DEORB TGT's pass preview, one cycle after its page says COMPUTING
     o2qPrTick().    // Principia's flight plans into the FPLN tree (read only)
     o2qNbPoll().    // a finished n-body solve into BRN PLN
+    o2zPoll().      // the same for ORBIT TGT
     SET o2qPg TO o2qBuild().
     o2qDraw().
     SET o2qPassT TO TIME:SECONDS.

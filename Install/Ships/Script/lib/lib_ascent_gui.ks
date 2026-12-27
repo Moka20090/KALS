@@ -9,6 +9,8 @@
 //   ASC_TGT_AP (with a new apoapsis): the OMS-2 circle there;
 //   ASC_TGT_INC: the inclination (PEG's plane, asc_iyd);
 //   ASC_LAUNCH_DIR: 1 north / -1 south (asc_iyd takes that pass over the pad);
+//   ASC_RZ_V / ASC_RZ_N: the TARGET, another vessel whose plane this launch goes into (lib_ascent_rndz; the row is there when one orbits): it gives
+//     the inclination and the launch window the countdown holds for; an inclination typed after it takes the target off;
 //   ASC_HDG_DELTA: stage 1's heading table (ASC_PSI, flown for ASC_PSI_INC north) turned by the change of the launch
 //     azimuth, az = atan2(V sin(az_i) - v_eq cos(lat), V cos(az_i)), sin(az_i) = cos(inc) / cos(lat) (the pad's
 //     latitude, the body's turn, V the MECO speed's horizontal part); south = that heading mirrored (180 - it). The
@@ -337,6 +339,23 @@ FUNCTION asc_gui_target {
     SET wF:STYLE:TEXTCOLOR TO RGB(1, 0.6, 0.4).
   }
   LOCAL secP IS uiSection(g, "ORBIT PLANE").
+  LOCAL rzl IS asc_rz_list().              // the vessels whose plane can be launched into (lib_ascent_rndz)
+  LOCAL rzp IS 0.                          // their list, the one picked (-1 none), the inclination it put in the field, the window's line
+  LOCAL rzi IS -1.
+  LOCAL rzt IS "".
+  LOCAL nW IS 0.
+  LOCAL tRz IS 0.
+  IF rzl:LENGTH > 0 {
+    LOCAL rowV IS secP:ADDHLAYOUT().
+    LOCAL lV IS rowV:ADDLABEL("TARGET").
+    SET lV:STYLE:FONTSIZE TO UI_BODY_PT.
+    SET lV:STYLE:WIDTH TO 110.
+    SET rzp TO rowV:ADDPOPUPMENU().
+    LOCAL nms IS LIST("NONE").
+    FOR vq IN rzl { nms:ADD(vq:NAME). }
+    SET rzp:OPTIONS TO nms.
+    SET rzp:INDEX TO 0.
+  }
   LOCAL rowI IS secP:ADDHLAYOUT().
   LOCAL lI IS rowI:ADDLABEL("INCLINATION").
   SET lI:STYLE:FONTSIZE TO UI_BODY_PT.
@@ -354,6 +373,7 @@ FUNCTION asc_gui_target {
   LOCAL nP IS uiNote(secP, "").
   LOCAL wP IS uiNote(secP, "").
   SET wP:STYLE:TEXTCOLOR TO RGB(1, 0.6, 0.4).
+  IF rzl:LENGTH > 0 { SET nW TO uiNote(secP, ""). }
   // the OMS kept after OMS-2 (the OMS rule): the on-orbit allowance
   LOCAL secO IS uiSection(g, "OMS KEPT AFTER OMS-2").
   LOCAL rowO IS secO:ADDHLAYOUT().
@@ -422,8 +442,32 @@ FUNCTION asc_gui_target {
       SET fInc:TEXT TO tI0.
       SET fOrb:TEXT TO tOrb0.              // the on-orbit allowance's default
       SET dir TO dir0.
+      SET rzi TO -1.
+      IF rzl:LENGTH > 0 { SET rzp:INDEX TO 0. }
       FOR st IN tls0 { SET ban[st] TO FALSE. }   // every site GO
       SET dirty TO TRUE.
+    }
+    IF rzl:LENGTH > 0 {                      // the target: its inclination into the field, the window once a second
+      IF rzp:CHANGED {
+        SET rzi TO rzp:INDEX - 1.
+        IF rzi >= 0 { SET rzt TO "" + ROUND(rzl[rzi]:ORBIT:INCLINATION, 2). SET fInc:TEXT TO rzt. }
+        SET dirty TO TRUE.
+      }
+      IF rzi >= 0 AND fInc:TEXT <> rzt { SET rzi TO -1. SET rzp:INDEX TO 0. SET dirty TO TRUE. }   // another inclination typed
+      IF dirty OR TIME:SECONDS >= tRz {
+        SET tRz TO TIME:SECONDS + 1.
+        LOCAL tx IS "".
+        IF rzi >= 0 {
+          LOCAL wn IS asc_rz_win(rzl[rzi], dir).
+          IF wn:LENGTH = 0 { SET tx TO uiColor("NO PASS OF ITS PLANE OVER THE PAD", UI_WARN). }
+          ELSE IF asc_rz_late(wn) < ASC_RZ_TLATE - ASC_CD_T { SET tx TO "LAUNCH WINDOW OPEN". }
+          ELSE {
+            SET tx TO "LAUNCH WINDOW IN " + asc_rz_hms(wn[2]) + ": THE COUNT RUNS TO IT".
+            asc_rz_guard(wn[2] - ASC_CD_T).
+          }
+        }
+        IF nW:TEXT <> tx { SET nW:TEXT TO tx. }
+      }
     }
     IF fApo:TEXT <> tA OR fInc:TEXT <> tI OR fOrb:TEXT <> tOrb { SET dirty TO TRUE. }
     IF ob[0] < 0 AND TIME:SECONDS >= tMs {   // measured once the vessel is unpacked, tried each second until then
@@ -560,6 +604,12 @@ FUNCTION asc_gui_target {
     }
     SET ASC_TGT_INC TO inc.
     SET ASC_LAUNCH_DIR TO dir.
+    SET ASC_RZ_N TO "".
+    IF rzi >= 0 {                         // the launch into its plane: the countdown holds for the window
+      SET ASC_RZ_V TO rzl[rzi].
+      SET ASC_RZ_N TO ASC_RZ_V:NAME.
+      SET TARGET TO ASC_RZ_V.             // ops2q's ORBIT TGT finds it selected
+    }
     SET ASC_HDG_DELTA TO asc_gui_az(inc, lat) - az0.
     LOCAL op IS LIST().                   // the GO sites fly; the banned are gone for the flight
     SET ASC_TAL_BAN TO LIST().
